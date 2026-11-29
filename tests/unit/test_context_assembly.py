@@ -85,7 +85,6 @@ def test_assembles_chunks_in_retrieval_priority_order():
     )
 
     db = make_db((first, filename), (second, filename))
-
     contexts = [
         make_expanded_context(first.id, [first.id, second.id]),
     ]
@@ -175,12 +174,10 @@ def test_preserves_retrieval_rank_and_primary_rank_provenance():
     )
 
     first_source = next(
-        source for source in result.sources
-        if source.chunk_id == first.id
+        source for source in result.sources if source.chunk_id == first.id
     )
     second_source = next(
-        source for source in result.sources
-        if source.chunk_id == second.id
+        source for source in result.sources if source.chunk_id == second.id
     )
 
     assert first_source.retrieval_ranks == (1, 2)
@@ -204,7 +201,6 @@ def test_removes_exact_overlap_between_consecutive_chunks():
     )
 
     db = make_db((first, filename), (second, filename))
-
     contexts = [
         make_expanded_context(first.id, [first.id, second.id]),
     ]
@@ -218,6 +214,11 @@ def test_removes_exact_overlap_between_consecutive_chunks():
     assert result.removed_overlap_characters == len("verified income.")
     assert result.content.count("verified income.") == 1
     assert "Repayment capacity must be assessed." in result.content
+
+    second_source = next(
+        source for source in result.sources if source.chunk_id == second.id
+    )
+    assert second_source.evidence == " Repayment capacity must be assessed."
 
 
 def test_does_not_remove_overlap_across_different_sections():
@@ -237,7 +238,6 @@ def test_does_not_remove_overlap_across_different_sections():
     )
 
     db = make_db((first, filename), (second, filename))
-
     contexts = [
         make_expanded_context(first.id, [first.id, second.id]),
     ]
@@ -267,7 +267,6 @@ def test_global_character_budget_includes_labels_and_separators():
     )
 
     db = make_db((first, filename), (second, filename))
-
     contexts = [
         make_expanded_context(first.id, [first.id, second.id]),
     ]
@@ -367,3 +366,44 @@ def test_rejects_nonpositive_limits(budget, overlap_limit):
             max_context_chars=budget,
             max_overlap_chars=overlap_limit,
         )
+
+
+def test_source_evidence_matches_exact_text_included_after_truncation():
+    document_id = uuid4()
+    chunk, filename = make_chunk(
+        document_id=document_id,
+        content="A" * 500,
+    )
+    db = make_db((chunk, filename))
+    contexts = [make_expanded_context(chunk.id, [chunk.id])]
+
+    result = assemble_expanded_contexts(
+        db,
+        contexts,
+        max_context_chars=100,
+    )
+
+    source = result.sources[0]
+
+    assert source.truncated is True
+    assert source.evidence
+    assert source.included_characters == len(source.evidence)
+    assert source.evidence in result.content
+    assert source.evidence == "A" * source.included_characters
+
+
+def test_does_not_append_orphan_header_when_evidence_cannot_fit():
+    chunk, filename = make_chunk(content="Evidence that cannot fit.")
+    db = make_db((chunk, filename))
+    contexts = [make_expanded_context(chunk.id, [chunk.id])]
+
+    result = assemble_expanded_contexts(
+        db,
+        contexts,
+        max_context_chars=1,
+    )
+
+    assert result.content == ""
+    assert result.sources == ()
+    assert result.included_chunk_count == 0
+    assert result.truncated is True

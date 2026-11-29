@@ -16,7 +16,7 @@ class ContextAssemblyError(Exception):
 
 @dataclass(frozen=True)
 class ContextSource:
-    """Provenance for a chunk included in the assembled context."""
+    """Provenance and exact included evidence for an assembled source."""
 
     chunk_id: UUID
     document_id: UUID
@@ -27,6 +27,7 @@ class ContextSource:
     page_end: int | None
     retrieval_ranks: tuple[int, ...]
     primary_retrieval_ranks: tuple[int, ...]
+    evidence: str
     included_characters: int
     removed_overlap_characters: int
     truncated: bool
@@ -115,7 +116,6 @@ def _load_chunks(
     )
 
     rows = db.execute(statement).all()
-
     records: dict[UUID, _ChunkRecord] = {}
 
     for chunk, filename in rows:
@@ -160,6 +160,9 @@ def assemble_expanded_contexts(
 
     The global character budget includes document/section labels and
     separators. A final chunk may be truncated to fit the remaining budget.
+
+    Each ContextSource.evidence value contains exactly the source text included
+    in the assembled context after overlap removal and budget truncation.
     """
 
     _validate_positive_integer(max_context_chars, "max_context_chars")
@@ -192,14 +195,10 @@ def assemble_expanded_contexts(
         for chunk_id in expanded.chunk_ids:
             total_chunk_references += 1
 
-            if chunk_id not in retrieval_ranks:
-                retrieval_ranks[chunk_id] = []
-            retrieval_ranks[chunk_id].append(rank)
+            retrieval_ranks.setdefault(chunk_id, []).append(rank)
 
             if chunk_id == primary_chunk_id:
-                if chunk_id not in primary_ranks:
-                    primary_ranks[chunk_id] = []
-                primary_ranks[chunk_id].append(rank)
+                primary_ranks.setdefault(chunk_id, []).append(rank)
 
             if chunk_id not in seen_chunk_ids:
                 seen_chunk_ids.add(chunk_id)
@@ -221,23 +220,9 @@ def assemble_expanded_contexts(
     previous_group: tuple[UUID, str | None] | None = None
     truncated = False
 
-    for position, chunk_id in enumerate(ordered_chunk_ids):
+    for chunk_id in ordered_chunk_ids:
         chunk = chunk_records[chunk_id]
         current_group = (chunk.document_id, chunk.section_title)
-
-        if current_group != previous_group:
-            header = _build_context_header(chunk)
-            separator = "\n\n" if parts else ""
-            required = len(separator) + len(header)
-            remaining = max_context_chars - used_characters
-
-            if required > remaining:
-                truncated = True
-                break
-
-            parts.append(f"{separator}{header}")
-            used_characters += required
-            previous_group = current_group
 
         overlap = 0
 
@@ -254,19 +239,44 @@ def assemble_expanded_contexts(
             )
 
         new_content = chunk.content[overlap:]
-        separator = "\n\n" if parts else ""
-        remaining = max_context_chars - used_characters
-        available_content = max(0, remaining - len(separator))
+        removed_overlap_characters += overlap
+
+        if not new_content:
+            previous_chunk = chunk
+            previous_group = current_group
+            continue
+
+        needs_header = current_group != previous_group
+        header = _build_context_header(chunk) if needs_header else ""
+
+        # A header is only committed if at least one evidence character fits.
+        header_prefix = "\n\n" if parts and needs_header else ""
+        header_cost = len(header_prefix) + len(header)
+
+        content_prefix = "\n\n" if (parts or needs_header) else ""
+        content_prefix_cost = len(content_prefix)
+
+        available_content = (
+            max_context_chars
+            - used_characters
+            - header_cost
+            - content_prefix_cost
+        )
+
+        if available_content <= 0:
+            truncated = True
+            break
 
         included_text = new_content[:available_content]
         chunk_truncated = len(included_text) < len(new_content)
 
-        if included_text:
-            parts.append(f"{separator}{included_text}")
-            used_characters += len(separator) + len(included_text)
-            included_content_characters += len(included_text)
+        if needs_header:
+            parts.append(f"{header_prefix}{header}")
+            used_characters += header_cost
 
-        removed_overlap_characters += overlap
+        parts.append(f"{content_prefix}{included_text}")
+        used_characters += content_prefix_cost + len(included_text)
+        included_content_characters += len(included_text)
 
         sources.append(
             ContextSource(
@@ -278,41 +288,20 @@ def assemble_expanded_contexts(
                 page_start=chunk.page_start,
                 page_end=chunk.page_end,
                 retrieval_ranks=tuple(retrieval_ranks[chunk_id]),
-                primary_retrieval_ranks=tuple(
-                    primary_ranks.get(chunk_id, [])
-                ),
+                primary_retrieval_ranks=tuple(primary_ranks.get(chunk_id, [])),
+                evidence=included_text,
                 included_characters=len(included_text),
                 removed_overlap_characters=overlap,
                 truncated=chunk_truncated,
             )
         )
 
+        previous_chunk = chunk
+        previous_group = current_group
+
         if chunk_truncated:
             truncated = True
             break
-
-        previous_chunk = chunk
-
-        if position < len(ordered_chunk_ids) - 1:
-            next_chunk = chunk_records[ordered_chunk_ids[position + 1]]
-
-            next_group = (next_chunk.document_id, next_chunk.section_title)
-
-            next_header_length = (
-                len(_build_context_header(next_chunk))
-                if next_group != current_group
-                else 0
-            )
-
-            next_required = (
-                2 + next_header_length + 2
-                if next_group != current_group
-                else 2
-            )
-
-            if max_context_chars - used_characters < next_required:
-                truncated = True
-                break
 
     content = "".join(parts)
 

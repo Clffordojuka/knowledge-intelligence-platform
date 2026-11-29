@@ -48,6 +48,11 @@ def make_assembled(
     removed_overlap_characters: int = 0,
     truncated: bool = False,
 ) -> AssembledContext:
+    included_text = chunk.content[
+        removed_overlap_characters:
+        removed_overlap_characters + included_characters
+    ]
+
     source = ContextSource(
         chunk_id=chunk.chunk_id,
         document_id=chunk.document_id,
@@ -58,16 +63,14 @@ def make_assembled(
         page_end=1,
         retrieval_ranks=(1,),
         primary_retrieval_ranks=(1,),
+        evidence=included_text,
         included_characters=included_characters,
         removed_overlap_characters=removed_overlap_characters,
         truncated=truncated,
     )
 
     return AssembledContext(
-        content=chunk.content[
-            removed_overlap_characters:
-            removed_overlap_characters + included_characters
-        ],
+        content=included_text,
         sources=(source,),
         max_context_chars=12000,
         total_source_characters=len(chunk.content),
@@ -233,6 +236,7 @@ def test_rejects_inconsistent_document_metadata():
         page_end=source.page_end,
         retrieval_ranks=source.retrieval_ranks,
         primary_retrieval_ranks=source.primary_retrieval_ranks,
+        evidence=source.evidence,
         included_characters=source.included_characters,
         removed_overlap_characters=source.removed_overlap_characters,
         truncated=source.truncated,
