@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.generation.base import GenerationProviderNotConfiguredError
 from app.generation.citations import (
     CitationConstructionError,
     CitationValidationError,
@@ -27,6 +28,7 @@ RAGStage = Literal[
     "retrieval",
     "citation_construction",
     "generation",
+    "provider_unavailable",
     "citation_validation",
     "response",
 ]
@@ -195,11 +197,26 @@ class RAGService:
         try:
             return await self._generation_service.generate(request)
         except GenerationServiceError as exc:
+            if isinstance(
+                exc.__cause__,
+                GenerationProviderNotConfiguredError,
+            ):
+                raise RAGServiceError(
+                    "provider_unavailable",
+                    "No generation provider is configured.",
+                ) from exc
+
             raise RAGServiceError(
                 "generation",
                 "The generation service failed.",
             ) from exc
         except Exception as exc:
+            if isinstance(exc, GenerationProviderNotConfiguredError):
+                raise RAGServiceError(
+                    "provider_unavailable",
+                    "No generation provider is configured.",
+                ) from exc
+
             raise RAGServiceError(
                 "generation",
                 "An unexpected generation error occurred.",
