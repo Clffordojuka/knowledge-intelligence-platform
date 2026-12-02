@@ -1,4 +1,3 @@
-
 from uuid import uuid4
 
 import pytest
@@ -49,8 +48,7 @@ def make_assembled(
     truncated: bool = False,
 ) -> AssembledContext:
     included_text = chunk.content[
-        removed_overlap_characters:
-        removed_overlap_characters + included_characters
+        removed_overlap_characters : removed_overlap_characters + included_characters
     ]
 
     source = ContextSource(
@@ -141,15 +139,11 @@ def test_maps_truncated_chunk_to_only_included_prefix():
         {chunk.chunk_id: chunk},
     )
 
-    expected_normalized_prefix = normalize_text(
-        chunk.content[:included]
-    )
+    expected_normalized_prefix = normalize_text(chunk.content[:included])
 
     assert len(spans) == 1
     assert spans[0].start == chunk.source_start
-    assert spans[0].end == (
-        chunk.source_start + len(expected_normalized_prefix)
-    )
+    assert spans[0].end == (chunk.source_start + len(expected_normalized_prefix))
 
 
 def test_maps_chunk_after_removed_overlap():
@@ -171,9 +165,7 @@ def test_maps_chunk_after_removed_overlap():
         {chunk.chunk_id: chunk},
     )
 
-    expected_included = normalize_text(
-        chunk.content[removed_overlap:]
-    )
+    expected_included = normalize_text(chunk.content[removed_overlap:])
 
     expected_start = chunk.normalized_content.find(expected_included)
 

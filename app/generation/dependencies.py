@@ -1,4 +1,3 @@
-
 from fastapi import Request
 
 from app.core.config import Settings, settings
@@ -68,8 +67,6 @@ def get_generation_service(request: Request) -> GenerationService:
     )
 
     if not isinstance(generation_service, GenerationService):
-        raise RuntimeError(
-            "The generation service has not been initialized."
-        )
+        raise RuntimeError("The generation service has not been initialized.")
 
     return generation_service

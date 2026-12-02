@@ -1,4 +1,3 @@
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -172,9 +171,7 @@ def test_provider_preserves_http_status_and_request_id():
     ],
 )
 def test_provider_classifies_billing_and_quota_errors(quota_code):
-    provider, _, _ = make_provider_with_error(
-        make_rate_limit_error(quota_code)
-    )
+    provider, _, _ = make_provider_with_error(make_rate_limit_error(quota_code))
 
     with pytest.raises(OpenAIProviderQuotaError):
         import asyncio

@@ -16,9 +16,7 @@ class QuestionRequest(BaseModel):
             raise ValueError("question must not be blank.")
 
         if self.document_id is not None and self.document_ids is not None:
-            raise ValueError(
-                "Provide document_id or document_ids, not both."
-            )
+            raise ValueError("Provide document_id or document_ids, not both.")
 
         if self.document_ids is not None:
             if not self.document_ids:

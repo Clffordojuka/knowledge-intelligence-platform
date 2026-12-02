@@ -1,4 +1,3 @@
-
 from app.retrieval.bm25_search import build_bm25_search_text
 from app.vector_store.indexing import build_embedding_text
 
@@ -25,8 +24,7 @@ def test_embedding_text_without_section_title_keeps_document_context():
     )
 
     assert result == (
-        "Document: credit_policy.pdf\n\n"
-        "Assess the borrower's ability to repay."
+        "Document: credit_policy.pdf\n\nAssess the borrower's ability to repay."
     )
 
 
@@ -37,8 +35,7 @@ def test_bm25_search_text_includes_section_title():
     )
 
     assert result == (
-        "2. Repayment Capacity\n\n"
-        "Assess the borrower's ability to repay."
+        "2. Repayment Capacity\n\nAssess the borrower's ability to repay."
     )
 
 

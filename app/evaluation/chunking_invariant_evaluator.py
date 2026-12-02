@@ -1,4 +1,3 @@
-
 import json
 from dataclasses import dataclass
 from statistics import mean, median
@@ -22,12 +21,8 @@ from app.retrieval.hybrid_search import search_hybrid_chunks
 from app.retrieval.reranking import RerankingError, get_reranker
 from app.retrieval.semantic_search import search_similar_chunks
 
-SECTION_AWARE_REPORT_PATH = (
-    EVALUATION_DIR / "retrieval_results_section_aware.json"
-)
-RESULTS_PATH = (
-    EVALUATION_DIR / "retrieval_results_chunking_invariant.json"
-)
+SECTION_AWARE_REPORT_PATH = EVALUATION_DIR / "retrieval_results_section_aware.json"
+RESULTS_PATH = EVALUATION_DIR / "retrieval_results_chunking_invariant.json"
 
 CHUNK_CUTOFFS = (5, 10, 20)
 CONTEXT_CHAR_BUDGETS = (1000, 2000, 4000)
@@ -225,13 +220,9 @@ def merge_source_spans(spans: list[SourceSpan]) -> list[SourceSpan]:
 
     for span in spans:
         if span.start < 0 or span.end <= span.start:
-            raise ChunkingInvariantEvaluationError(
-                "Invalid source span encountered."
-            )
+            raise ChunkingInvariantEvaluationError("Invalid source span encountered.")
 
-        grouped.setdefault(span.filename, []).append(
-            (span.start, span.end)
-        )
+        grouped.setdefault(span.filename, []).append((span.start, span.end))
 
     merged = []
 
@@ -244,14 +235,10 @@ def merge_source_spans(spans: list[SourceSpan]) -> list[SourceSpan]:
             if start <= current_end:
                 current_end = max(current_end, end)
             else:
-                merged.append(
-                    SourceSpan(filename, current_start, current_end)
-                )
+                merged.append(SourceSpan(filename, current_start, current_end))
                 current_start, current_end = start, end
 
-        merged.append(
-            SourceSpan(filename, current_start, current_end)
-        )
+        merged.append(SourceSpan(filename, current_start, current_end))
 
     return merged
 
@@ -329,14 +316,11 @@ def calculate_evidence_metrics(
     """
 
     if not evidence_targets:
-        raise ChunkingInvariantEvaluationError(
-            "Evidence targets must not be empty."
-        )
+        raise ChunkingInvariantEvaluationError("Evidence targets must not be empty.")
 
     retrieved_spans = []
     first_covering_rank: dict[str, int | None] = {
-        target.evidence_id: None
-        for target in evidence_targets
+        target.evidence_id: None for target in evidence_targets
     }
 
     for rank, chunk in enumerate(ranked_chunks, start=1):
@@ -361,28 +345,19 @@ def calculate_evidence_metrics(
 
     for cutoff in CHUNK_CUTOFFS:
         covered_count = sum(
-            rank is not None and rank <= cutoff
-            for rank in first_covering_rank.values()
+            rank is not None and rank <= cutoff for rank in first_covering_rank.values()
         )
 
-        metrics[f"evidence_recall_at_{cutoff}"] = (
-            covered_count / evidence_count
-        )
+        metrics[f"evidence_recall_at_{cutoff}"] = covered_count / evidence_count
 
     reciprocal_ranks = [
-        1.0 / rank if rank is not None else 0.0
-        for rank in first_covering_rank.values()
+        1.0 / rank if rank is not None else 0.0 for rank in first_covering_rank.values()
     ]
 
-    metrics["evidence_mean_reciprocal_rank"] = mean(
-        reciprocal_ranks
-    )
+    metrics["evidence_mean_reciprocal_rank"] = mean(reciprocal_ranks)
 
     metrics["evidence_hit_rate_at_5"] = float(
-        any(
-            rank is not None and rank <= 5
-            for rank in first_covering_rank.values()
-        )
+        any(rank is not None and rank <= 5 for rank in first_covering_rank.values())
     )
 
     context_results = {}
@@ -412,9 +387,7 @@ def calculate_evidence_metrics(
             "evidence_id": target.evidence_id,
             "filename": target.filename,
             "phrase": target.phrase,
-            "first_covering_rank": first_covering_rank[
-                target.evidence_id
-            ],
+            "first_covering_rank": first_covering_rank[target.evidence_id],
         }
         for target in evidence_targets
     ]
@@ -433,9 +406,7 @@ def load_experiment_document_ids(
     """Load the existing baseline and section-aware document mappings."""
 
     try:
-        report = json.loads(
-            SECTION_AWARE_REPORT_PATH.read_text(encoding="utf-8")
-        )
+        report = json.loads(SECTION_AWARE_REPORT_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ChunkingInvariantEvaluationError(
             "Unable to load the existing section-aware experiment report."
@@ -488,9 +459,7 @@ def load_corpus_variant_indexes(
     """Load and validate persisted documents and build source-span indexes."""
 
     if variant not in {"character", "section_aware"}:
-        raise ChunkingInvariantEvaluationError(
-            f"Unsupported corpus variant: {variant}"
-        )
+        raise ChunkingInvariantEvaluationError(f"Unsupported corpus variant: {variant}")
 
     all_document_ids = list(document_ids.values())
 
@@ -498,10 +467,7 @@ def load_corpus_variant_indexes(
         select(Document).where(Document.id.in_(all_document_ids))
     ).all()
 
-    documents_by_id = {
-        document.id: document
-        for document in documents
-    }
+    documents_by_id = {document.id: document for document in documents}
 
     missing_ids = set(all_document_ids) - set(documents_by_id)
 
@@ -517,9 +483,7 @@ def load_corpus_variant_indexes(
         document = documents_by_id[document_id]
 
         expected_filename = (
-            f"section_aware__{filename}"
-            if variant == "section_aware"
-            else filename
+            f"section_aware__{filename}" if variant == "section_aware" else filename
         )
 
         if document.filename != expected_filename:
@@ -546,10 +510,7 @@ def load_corpus_variant_indexes(
         .order_by(Chunk.document_id, Chunk.chunk_index)
     ).all()
 
-    chunks_by_document = {
-        document_id: []
-        for document_id in all_document_ids
-    }
+    chunks_by_document = {document_id: [] for document_id in all_document_ids}
 
     for chunk in chunks:
         chunks_by_document[chunk.document_id].append(chunk)
@@ -560,9 +521,7 @@ def load_corpus_variant_indexes(
 
     for filename in corpus_files:
         try:
-            source_text = (CORPUS_DIR / filename).read_text(
-                encoding="utf-8"
-            )
+            source_text = (CORPUS_DIR / filename).read_text(encoding="utf-8")
         except OSError as exc:
             raise ChunkingInvariantEvaluationError(
                 f"Unable to read source document: {filename}"
@@ -587,15 +546,19 @@ def load_corpus_variant_indexes(
         chunk_index.update(indexed)
         chunk_counts[filename] = len(indexed)
 
-    return chunk_index, source_texts, {
-        "document_count": len(corpus_files),
-        "total_chunk_count": len(chunk_index),
-        "chunk_counts_by_document": chunk_counts,
-        "documents": {
-            filename: str(document_id)
-            for filename, document_id in document_ids.items()
+    return (
+        chunk_index,
+        source_texts,
+        {
+            "document_count": len(corpus_files),
+            "total_chunk_count": len(chunk_index),
+            "chunk_counts_by_document": chunk_counts,
+            "documents": {
+                filename: str(document_id)
+                for filename, document_id in document_ids.items()
+            },
         },
-    }
+    )
 
 
 def build_retrieval_operations(
@@ -697,8 +660,7 @@ def evaluate_query(
 
             if indexed_chunk is None:
                 raise ChunkingInvariantEvaluationError(
-                    f"{strategy} returned an unknown chunk: "
-                    f"{result.chunk_id}"
+                    f"{strategy} returned an unknown chunk: {result.chunk_id}"
                 )
 
             if indexed_chunk.document_id != result.document_id:
@@ -722,9 +684,7 @@ def evaluate_query(
                     "document_id": str(chunk.document_id),
                     "filename": chunk.filename,
                     "chunk_index": chunk.chunk_index,
-                    "normalized_characters": len(
-                        chunk.normalized_content
-                    ),
+                    "normalized_characters": len(chunk.normalized_content),
                     "source_start": chunk.source_start,
                     "source_end": chunk.source_end,
                 }
@@ -756,10 +716,7 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
     aggregate = {}
 
     for strategy in STRATEGIES:
-        metric_names = [
-            f"evidence_recall_at_{cutoff}"
-            for cutoff in CHUNK_CUTOFFS
-        ]
+        metric_names = [f"evidence_recall_at_{cutoff}" for cutoff in CHUNK_CUTOFFS]
         metric_names.extend(
             [
                 "evidence_mean_reciprocal_rank",
@@ -778,9 +735,7 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
         for budget in CONTEXT_CHAR_BUDGETS:
             key = str(budget)
 
-            strategy_metrics[
-                f"evidence_recall_at_{budget}_characters"
-            ] = mean(
+            strategy_metrics[f"evidence_recall_at_{budget}_characters"] = mean(
                 result["strategies"][strategy]["context_budgets"][key][
                     "evidence_recall"
                 ]
@@ -788,16 +743,14 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
             )
 
         latencies = [
-            result["strategies"][strategy]["latency_ms"]
-            for result in query_results
+            result["strategies"][strategy]["latency_ms"] for result in query_results
         ]
 
         strategy_metrics["mean_latency_ms"] = mean(latencies)
         strategy_metrics["median_latency_ms"] = median(latencies)
 
         aggregate[strategy] = {
-            metric: round(value, 6)
-            for metric, value in strategy_metrics.items()
+            metric: round(value, 6) for metric, value in strategy_metrics.items()
         }
 
     return aggregate
@@ -834,9 +787,7 @@ def run_chunking_invariant_evaluation() -> dict:
 
     dataset = load_dataset()
 
-    document_mappings = load_experiment_document_ids(
-        dataset["corpus_files"]
-    )
+    document_mappings = load_experiment_document_ids(dataset["corpus_files"])
 
     print("\nLoading cross-encoder model...")
 
@@ -854,30 +805,22 @@ def run_chunking_invariant_evaluation() -> dict:
         for variant in ("character", "section_aware"):
             print(f"\nPreparing {variant} corpus indexes...")
 
-            chunk_index, source_texts, corpus_metadata = (
-                load_corpus_variant_indexes(
-                    db=db,
-                    corpus_files=dataset["corpus_files"],
-                    document_ids=document_mappings[variant],
-                    variant=variant,
-                )
+            chunk_index, source_texts, corpus_metadata = load_corpus_variant_indexes(
+                db=db,
+                corpus_files=dataset["corpus_files"],
+                document_ids=document_mappings[variant],
+                variant=variant,
             )
 
-            corpus_metadata["embedding_model"] = (
-                settings.embedding_model_name
-            )
+            corpus_metadata["embedding_model"] = settings.embedding_model_name
 
-            corpus_metadata["reranker_model"] = (
-                settings.reranker_model_name
-            )
+            corpus_metadata["reranker_model"] = settings.reranker_model_name
 
             corpus_metadata["total_chunk_count"] = len(chunk_index)
 
             corpus_metadata["chunk_counts_by_document"] = {
                 filename: sum(
-                    1
-                    for chunk in chunk_index.values()
-                    if chunk.filename == filename
+                    1 for chunk in chunk_index.values() if chunk.filename == filename
                 )
                 for filename in dataset["corpus_files"]
             }
@@ -887,8 +830,7 @@ def run_chunking_invariant_evaluation() -> dict:
             all_query_results[variant] = []
 
         retrieval_limit = max(
-            metadata["total_chunk_count"]
-            for metadata in corpus_variants.values()
+            metadata["total_chunk_count"] for metadata in corpus_variants.values()
         )
 
         print(f"\nCommon retrieval limit: {retrieval_limit}")
@@ -938,13 +880,9 @@ def run_chunking_invariant_evaluation() -> dict:
             "version": "1.0",
             "relevance_unit": "source_document_evidence_span",
             "chunk_identity_used_for_relevance": False,
-            "source_normalization": (
-                "Unicode casefolding and whitespace collapsing."
-            ),
+            "source_normalization": ("Unicode casefolding and whitespace collapsing."),
             "chunk_cutoffs": list(CHUNK_CUTOFFS),
-            "context_character_budgets": list(
-                CONTEXT_CHAR_BUDGETS
-            ),
+            "context_character_budgets": list(CONTEXT_CHAR_BUDGETS),
             "retrieval_limit": retrieval_limit,
             "strategies": list(STRATEGIES),
             "query_instruction": QUERY_INSTRUCTION,

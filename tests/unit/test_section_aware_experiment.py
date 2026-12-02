@@ -1,4 +1,3 @@
-
 import hashlib
 
 import pytest
@@ -23,9 +22,7 @@ def test_create_line_ending_variant_preserves_text_and_changes_hash():
     assert experiment._normalize_newlines(original_text) == (
         experiment._normalize_newlines(variant_text)
     )
-    assert hashlib.sha256(original).digest() != hashlib.sha256(
-        variant
-    ).digest()
+    assert hashlib.sha256(original).digest() != hashlib.sha256(variant).digest()
     assert b"\r\n" in variant
 
 
@@ -43,12 +40,8 @@ def test_create_line_ending_variant_handles_existing_crlf():
     assert b"\n" in variant
     assert experiment._normalize_newlines(
         original.decode("utf-8")
-    ) == experiment._normalize_newlines(
-        variant.decode("utf-8")
-    )
-    assert hashlib.sha256(original).digest() != hashlib.sha256(
-        variant
-    ).digest()
+    ) == experiment._normalize_newlines(variant.decode("utf-8"))
+    assert hashlib.sha256(original).digest() != hashlib.sha256(variant).digest()
 
 
 def test_create_line_ending_variant_rejects_single_line_content():
@@ -56,9 +49,7 @@ def test_create_line_ending_variant_rejects_single_line_content():
         experiment.SectionAwareExperimentError,
         match="single-line",
     ):
-        experiment.create_line_ending_variant(
-            b"A document with no newline."
-        )
+        experiment.create_line_ending_variant(b"A document with no newline.")
 
 
 def test_create_line_ending_variant_rejects_invalid_utf8():
@@ -66,25 +57,17 @@ def test_create_line_ending_variant_rejects_invalid_utf8():
         experiment.SectionAwareExperimentError,
         match="valid UTF-8",
     ):
-        experiment.create_line_ending_variant(
-            b"\xff\xfe\xfa"
-        )
+        experiment.create_line_ending_variant(b"\xff\xfe\xfa")
 
 
 def test_build_metric_comparison_calculates_deltas():
     baseline = {
-        strategy: {
-            metric: 0.5
-            for metric in experiment.evaluator.METRIC_NAMES
-        }
+        strategy: {metric: 0.5 for metric in experiment.evaluator.METRIC_NAMES}
         for strategy in experiment.evaluator.STRATEGIES
     }
 
     section_aware = {
-        strategy: {
-            metric: 0.7
-            for metric in experiment.evaluator.METRIC_NAMES
-        }
+        strategy: {metric: 0.7 for metric in experiment.evaluator.METRIC_NAMES}
         for strategy in experiment.evaluator.STRATEGIES
     }
 
@@ -106,18 +89,12 @@ def test_build_metric_comparison_calculates_deltas():
 
 def test_build_metric_comparison_handles_negative_delta():
     baseline = {
-        strategy: {
-            metric: 0.8
-            for metric in experiment.evaluator.METRIC_NAMES
-        }
+        strategy: {metric: 0.8 for metric in experiment.evaluator.METRIC_NAMES}
         for strategy in experiment.evaluator.STRATEGIES
     }
 
     section_aware = {
-        strategy: {
-            metric: 0.6
-            for metric in experiment.evaluator.METRIC_NAMES
-        }
+        strategy: {metric: 0.6 for metric in experiment.evaluator.METRIC_NAMES}
         for strategy in experiment.evaluator.STRATEGIES
     }
 

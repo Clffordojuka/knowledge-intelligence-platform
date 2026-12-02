@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -20,10 +19,7 @@ def main() -> None:
     assert data["total_chunk_count"] == 24
 
     for document in data["documents"]:
-        print(
-            f"\n{document['filename']} "
-            f"- {document['chunk_count']} chunks"
-        )
+        print(f"\n{document['filename']} - {document['chunk_count']} chunks")
 
         for chunk in document["chunks"]:
             preview = chunk["content"][:180].replace("\n", " ")

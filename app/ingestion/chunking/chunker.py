@@ -1,4 +1,3 @@
-
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -25,14 +24,10 @@ class ChunkingConfig:
             raise ValueError("chunk_overlap cannot be negative.")
 
         if self.chunk_overlap >= self.chunk_size:
-            raise ValueError(
-                "chunk_overlap must be smaller than chunk_size."
-            )
+            raise ValueError("chunk_overlap must be smaller than chunk_size.")
 
         if self.strategy not in {"character", "section_aware"}:
-            raise ValueError(
-                "strategy must be 'character' or 'section_aware'."
-            )
+            raise ValueError("strategy must be 'character' or 'section_aware'.")
 
 
 @dataclass(frozen=True)
@@ -70,9 +65,7 @@ PARAGRAPH_BOUNDARY = re.compile(r"\n{2,}")
 SENTENCE_BOUNDARY = re.compile(r"""(?<=[.!?])["')\]]*\s+""")
 WORD_BOUNDARY = re.compile(r"\s+")
 
-SECTION_HEADING = re.compile(
-    r"^\s*\d+(?:\.\d+)*[.)]?\s+[A-Z][^\n]{1,119}\s*$"
-)
+SECTION_HEADING = re.compile(r"^\s*\d+(?:\.\d+)*[.)]?\s+[A-Z][^\n]{1,119}\s*$")
 
 
 def _build_document_text(
@@ -178,15 +171,11 @@ def _get_page_range(
     """Determine which source pages overlap a chunk."""
 
     overlapping_pages = [
-        span.page_number
-        for span in page_spans
-        if span.start < end and span.end > start
+        span.page_number for span in page_spans if span.start < end and span.end > start
     ]
 
     if not overlapping_pages:
-        raise ValueError(
-            "Could not determine source pages for the generated chunk."
-        )
+        raise ValueError("Could not determine source pages for the generated chunk.")
 
     return min(overlapping_pages), max(overlapping_pages)
 
@@ -207,9 +196,7 @@ def _find_section_spans(text: str) -> list[_SectionSpan]:
         heading_text = line.rstrip("\r\n")
 
         if SECTION_HEADING.match(heading_text):
-            headings.append(
-                (current_position, heading_text.strip())
-            )
+            headings.append((current_position, heading_text.strip()))
 
         current_position += len(line)
 
@@ -221,11 +208,7 @@ def _find_section_spans(text: str) -> list[_SectionSpan]:
     for index, (heading_start, heading_title) in enumerate(headings):
         section_start = 0 if index == 0 else heading_start
 
-        section_end = (
-            headings[index + 1][0]
-            if index + 1 < len(headings)
-            else len(text)
-        )
+        section_end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
 
         if section_start < section_end:
             sections.append(
@@ -271,16 +254,10 @@ def _append_chunks_for_range(
         actual_start = start
         actual_end = end
 
-        while (
-            actual_start < actual_end
-            and text[actual_start].isspace()
-        ):
+        while actual_start < actual_end and text[actual_start].isspace():
             actual_start += 1
 
-        while (
-            actual_end > actual_start
-            and text[actual_end - 1].isspace()
-        ):
+        while actual_end > actual_start and text[actual_end - 1].isspace():
             actual_end -= 1
 
         if actual_start < actual_end:

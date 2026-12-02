@@ -437,6 +437,7 @@ def test_fusion_preserves_result_provenance():
     assert result.page_start == 1
     assert result.page_end == 2
 
+
 def test_fusion_preserves_section_title():
     document_id = uuid4()
     chunk_id = uuid4()
@@ -465,9 +466,7 @@ def test_fusion_preserves_section_title():
 
 
 def test_fusion_preserves_section_title_from_semantic_only_result():
-    result = make_semantic_result(
-        section_title="3. Repayment Capacity"
-    )
+    result = make_semantic_result(section_title="3. Repayment Capacity")
 
     fused = reciprocal_rank_fusion([result], [])
 
@@ -475,9 +474,7 @@ def test_fusion_preserves_section_title_from_semantic_only_result():
 
 
 def test_fusion_preserves_section_title_from_bm25_only_result():
-    result = make_bm25_result(
-        section_title="4. Approval Process"
-    )
+    result = make_bm25_result(section_title="4. Approval Process")
 
     fused = reciprocal_rank_fusion([], [result])
 

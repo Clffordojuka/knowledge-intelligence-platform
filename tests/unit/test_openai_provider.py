@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 from types import SimpleNamespace
@@ -87,9 +86,7 @@ def test_provider_returns_generation_output_for_valid_response():
     result = asyncio.run(provider.generate(make_request()))
 
     assert isinstance(result, GenerationOutput)
-    assert result.answer == (
-        "Applicants must provide proof of identity and income."
-    )
+    assert result.answer == ("Applicants must provide proof of identity and income.")
     assert result.citation_ids == ("C1",)
     assert result.insufficient_evidence is False
 
@@ -106,9 +103,7 @@ def test_provider_rejects_invalid_json():
 
 
 def test_provider_rejects_schema_invalid_output():
-    response = make_response(
-        output_text=make_output_text(citation_ids=["INVALID"])
-    )
+    response = make_response(output_text=make_output_text(citation_ids=["INVALID"]))
     provider, _, _ = make_provider(response)
 
     with pytest.raises(
@@ -204,10 +199,7 @@ def test_provider_sends_structured_output_request():
     assert request_arguments["max_output_tokens"] == 1200
     assert request_arguments["text"]["format"]["type"] == "json_schema"
     assert request_arguments["text"]["format"]["strict"] is True
-    assert (
-        request_arguments["text"]["format"]["schema"]
-        == OpenAIProvider.OUTPUT_SCHEMA
-    )
+    assert request_arguments["text"]["format"]["schema"] == OpenAIProvider.OUTPUT_SCHEMA
 
 
 def test_provider_closes_injected_client():

@@ -1,4 +1,3 @@
-
 from typing import Any
 
 from openai import (
@@ -144,9 +143,7 @@ class OpenAIProvider:
         ):
             raise ValueError("max_retries must be a non-negative integer.")
 
-        if client is None and (
-            not isinstance(api_key, str) or not api_key.strip()
-        ):
+        if client is None and (not isinstance(api_key, str) or not api_key.strip()):
             raise ValueError("An OpenAI API key is required.")
 
         self._model = model.strip()
@@ -195,13 +192,9 @@ class OpenAIProvider:
 
         if status != "completed":
             if status == "failed":
-                raise OpenAIProviderError(
-                    "The OpenAI API reported a failed response."
-                )
+                raise OpenAIProviderError("The OpenAI API reported a failed response.")
 
-            raise OpenAIProviderError(
-                f"Unexpected OpenAI response status: {status!r}."
-            )
+            raise OpenAIProviderError(f"Unexpected OpenAI response status: {status!r}.")
 
     @staticmethod
     def _extract_error_code(exc: APIStatusError) -> str | None:
@@ -226,9 +219,7 @@ class OpenAIProvider:
         """Translate SDK exceptions into stable provider exceptions."""
 
         if isinstance(exc, APITimeoutError):
-            raise OpenAIProviderTimeoutError(
-                "The OpenAI request timed out."
-            ) from exc
+            raise OpenAIProviderTimeoutError("The OpenAI request timed out.") from exc
 
         if isinstance(exc, APIConnectionError):
             raise OpenAIProviderConnectionError(
@@ -303,9 +294,7 @@ class OpenAIProvider:
                 error_code=cls._extract_error_code(exc),
             ) from exc
 
-        raise OpenAIProviderError(
-            "The OpenAI Responses API request failed."
-        ) from exc
+        raise OpenAIProviderError("The OpenAI Responses API request failed.") from exc
 
     async def generate(self, request: GenerationRequest) -> GenerationOutput:
         """Generate a structured answer using supplied evidence only."""
@@ -345,16 +334,12 @@ class OpenAIProvider:
         refusal = self._find_refusal(response)
 
         if refusal is not None:
-            raise OpenAIProviderRefusalError(
-                "The model refused to answer the request."
-            )
+            raise OpenAIProviderRefusalError("The model refused to answer the request.")
 
         output_text = getattr(response, "output_text", None)
 
         if not isinstance(output_text, str) or not output_text.strip():
-            raise OpenAIProviderError(
-                "OpenAI returned an empty structured response."
-            )
+            raise OpenAIProviderError("OpenAI returned an empty structured response.")
 
         try:
             return GenerationOutput.model_validate_json(output_text)

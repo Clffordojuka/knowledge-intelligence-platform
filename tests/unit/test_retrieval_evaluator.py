@@ -9,9 +9,10 @@ from app.evaluation import retrieval_evaluator as evaluator
 
 
 def test_normalize_text():
-    assert evaluator.normalize_text(
-        "  CREDIT   POLICY\n  APPROVAL "
-    ) == "credit policy approval"
+    assert (
+        evaluator.normalize_text("  CREDIT   POLICY\n  APPROVAL ")
+        == "credit policy approval"
+    )
 
 
 def test_calculate_metrics():
@@ -28,27 +29,29 @@ def test_calculate_metrics():
 
 
 def _aggregate_fixture():
-    return [{
-        "strategies": {
-            strategy: {
-                "metrics": {
-                    "precision_at_5": 0.2,
-                    "recall_at_5": 0.8,
-                    "mrr": 0.5,
-                    "ndcg_at_5": 0.6,
-                },
-                "latency": {
-                    "mean_ms": 110.0,
-                    "median_ms": 100.0,
-                    "min_ms": 80.0,
-                    "max_ms": 150.0,
-                    "trials_ms": [80.0, 100.0, 150.0],
-                },
-                "latency_ms": 100.0,
+    return [
+        {
+            "strategies": {
+                strategy: {
+                    "metrics": {
+                        "precision_at_5": 0.2,
+                        "recall_at_5": 0.8,
+                        "mrr": 0.5,
+                        "ndcg_at_5": 0.6,
+                    },
+                    "latency": {
+                        "mean_ms": 110.0,
+                        "median_ms": 100.0,
+                        "min_ms": 80.0,
+                        "max_ms": 150.0,
+                        "trials_ms": [80.0, 100.0, 150.0],
+                    },
+                    "latency_ms": 100.0,
+                }
+                for strategy in evaluator.STRATEGIES
             }
-            for strategy in evaluator.STRATEGIES
         }
-    }]
+    ]
 
 
 def test_calculate_aggregate_metrics():
@@ -61,13 +64,11 @@ def test_calculate_aggregate_metrics():
         assert aggregate[strategy]["ndcg_at_5"] == pytest.approx(0.6)
         assert aggregate[strategy]["mean_latency_ms"] == pytest.approx(110.0)
         assert aggregate[strategy]["median_latency_ms"] == pytest.approx(100.0)
-        assert (
-            aggregate[strategy]["overall_trial_mean_latency_ms"]
-            == pytest.approx(110.0)
+        assert aggregate[strategy]["overall_trial_mean_latency_ms"] == pytest.approx(
+            110.0
         )
-        assert (
-            aggregate[strategy]["overall_trial_median_latency_ms"]
-            == pytest.approx(100.0)
+        assert aggregate[strategy]["overall_trial_median_latency_ms"] == pytest.approx(
+            100.0
         )
 
 
@@ -92,25 +93,32 @@ def test_summarize_latency_rejects_empty_samples():
     ):
         evaluator._summarize_latency([])
 
+
 def test_load_dataset_validates_dataset(tmp_path, monkeypatch):
     corpus_dir = tmp_path / "corpus"
     corpus_dir.mkdir()
     (corpus_dir / "policy.txt").write_text("Sample policy document.", encoding="utf-8")
     dataset_path = tmp_path / "dataset.json"
     dataset_path.write_text(
-        json.dumps({
-            "dataset_name": "test_dataset",
-            "version": "1.0",
-            "corpus_files": ["policy.txt"],
-            "queries": [{
-                "id": "q001",
-                "query": "What is the policy?",
-                "relevant_evidence": [{
-                    "filename": "policy.txt",
-                    "phrase": "Sample policy",
-                }],
-            }],
-        }),
+        json.dumps(
+            {
+                "dataset_name": "test_dataset",
+                "version": "1.0",
+                "corpus_files": ["policy.txt"],
+                "queries": [
+                    {
+                        "id": "q001",
+                        "query": "What is the policy?",
+                        "relevant_evidence": [
+                            {
+                                "filename": "policy.txt",
+                                "phrase": "Sample policy",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     monkeypatch.setattr(evaluator, "CORPUS_DIR", corpus_dir)
@@ -124,19 +132,25 @@ def test_load_dataset_validates_dataset(tmp_path, monkeypatch):
 def test_load_dataset_rejects_missing_corpus_file(tmp_path, monkeypatch):
     dataset_path = tmp_path / "dataset.json"
     dataset_path.write_text(
-        json.dumps({
-            "dataset_name": "test_dataset",
-            "version": "1.0",
-            "corpus_files": ["missing.txt"],
-            "queries": [{
-                "id": "q001",
-                "query": "Test query",
-                "relevant_evidence": [{
-                    "filename": "missing.txt",
-                    "phrase": "test",
-                }],
-            }],
-        }),
+        json.dumps(
+            {
+                "dataset_name": "test_dataset",
+                "version": "1.0",
+                "corpus_files": ["missing.txt"],
+                "queries": [
+                    {
+                        "id": "q001",
+                        "query": "Test query",
+                        "relevant_evidence": [
+                            {
+                                "filename": "missing.txt",
+                                "phrase": "test",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     monkeypatch.setattr(evaluator, "CORPUS_DIR", tmp_path)
@@ -150,10 +164,12 @@ def _query_item():
         "id": "q001",
         "query": "What is the credit policy?",
         "topic": "credit",
-        "relevant_evidence": [{
-            "filename": "policy.txt",
-            "phrase": "credit policy",
-        }],
+        "relevant_evidence": [
+            {
+                "filename": "policy.txt",
+                "phrase": "credit policy",
+            }
+        ],
     }
 
 
@@ -163,9 +179,7 @@ def _patch_retrieval_operations(monkeypatch, document_id, relevant_id, irrelevan
     def fake_semantic(**kwargs):
         calls["semantic"].append(kwargs)
         chunk_id = (
-            relevant_id
-            if kwargs.get("query_instruction") is None
-            else irrelevant_id
+            relevant_id if kwargs.get("query_instruction") is None else irrelevant_id
         )
         return [SimpleNamespace(chunk_id=chunk_id, document_id=document_id)]
 
@@ -215,14 +229,20 @@ def test_evaluate_query_runs_all_strategies_with_warmups_and_trials(monkeypatch)
     assert len(calls["bm25"]) == 2 + 3
     assert len(calls["hybrid"]) == 3 * (2 + 3)
 
-    assert sum(
-        call.get("query_instruction") == evaluator.QUERY_INSTRUCTION
-        for call in calls["semantic"]
-    ) == 2 + 3
-    assert sum(
-        call.get("query_instruction") == evaluator.QUERY_INSTRUCTION
-        for call in calls["hybrid"]
-    ) == 2 + 3
+    assert (
+        sum(
+            call.get("query_instruction") == evaluator.QUERY_INSTRUCTION
+            for call in calls["semantic"]
+        )
+        == 2 + 3
+    )
+    assert (
+        sum(
+            call.get("query_instruction") == evaluator.QUERY_INSTRUCTION
+            for call in calls["hybrid"]
+        )
+        == 2 + 3
+    )
 
     for order in result["trial_execution_orders"]:
         assert len(order) == len(evaluator.STRATEGIES)
@@ -247,9 +267,7 @@ def test_evaluate_query_uses_deterministic_trial_orders(monkeypatch):
     monkeypatch.setattr(
         evaluator, "resolve_relevant_chunks", lambda **kwargs: {relevant_id}
     )
-    _patch_retrieval_operations(
-        monkeypatch, document_id, relevant_id, irrelevant_id
-    )
+    _patch_retrieval_operations(monkeypatch, document_id, relevant_id, irrelevant_id)
 
     first = evaluator.evaluate_query(
         db=object(),

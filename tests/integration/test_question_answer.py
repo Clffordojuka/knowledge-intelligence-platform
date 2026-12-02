@@ -81,14 +81,10 @@ def test_ask_question_returns_grounded_answer(client):
     body = response.json()
 
     assert body["status"] == "answered"
-    assert body["answer"] == (
-        "Applicants must demonstrate repayment capacity."
-    )
+    assert body["answer"] == ("Applicants must demonstrate repayment capacity.")
     assert len(body["citations"]) == 1
     assert body["citations"][0]["citation_id"] == "C1"
-    assert service.received_question == (
-        "What must applicants demonstrate?"
-    )
+    assert service.received_question == ("What must applicants demonstrate?")
 
 
 def test_ask_question_passes_single_document_filter(client):
@@ -210,7 +206,6 @@ def test_ask_question_returns_gateway_error_for_rag_failure(client):
     assert "Sensitive internal provider error" not in response.text
 
 
-
 def test_ask_question_returns_503_when_provider_is_not_configured(client):
     service = FakeRAGService(
         error=RAGServiceError(
@@ -227,6 +222,5 @@ def test_ask_question_returns_503_when_provider_is_not_configured(client):
 
     assert response.status_code == 503
     assert response.json()["detail"] == (
-        "Question answering is not configured "
-        "with a generation provider."
+        "Question answering is not configured with a generation provider."
     )

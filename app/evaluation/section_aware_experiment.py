@@ -1,4 +1,3 @@
-
 import asyncio
 import hashlib
 import json
@@ -69,16 +68,12 @@ def create_line_ending_variant(content: bytes) -> bytes:
 
     variant_content = variant_text.encode("utf-8")
 
-    if hashlib.sha256(content).digest() == hashlib.sha256(
-        variant_content
-    ).digest():
+    if hashlib.sha256(content).digest() == hashlib.sha256(variant_content).digest():
         raise SectionAwareExperimentError(
             "The experimental copy has the same SHA-256 hash as the baseline."
         )
 
-    if _normalize_newlines(
-        variant_content.decode("utf-8-sig")
-    ) != normalized_text:
+    if _normalize_newlines(variant_content.decode("utf-8-sig")) != normalized_text:
         raise SectionAwareExperimentError(
             "The experimental copy does not preserve the original text."
         )
@@ -108,9 +103,7 @@ def _get_existing_experimental_document(
     expected_filename = f"{EXPERIMENTAL_FILENAME_PREFIX}{filename}"
 
     with SessionLocal() as db:
-        document = db.scalar(
-            select(Document).where(Document.sha256 == content_hash)
-        )
+        document = db.scalar(select(Document).where(Document.sha256 == content_hash))
 
         if document is None:
             return None
@@ -121,10 +114,7 @@ def _get_existing_experimental_document(
                 f"exists under an unexpected filename: {document.filename}"
             )
 
-        if (
-            document.status != "completed"
-            or document.indexing_status != "completed"
-        ):
+        if document.status != "completed" or document.indexing_status != "completed":
             raise SectionAwareExperimentError(
                 f"Experimental document {filename} exists but is not fully "
                 "processed and indexed. Inspect its database record before "
@@ -166,9 +156,7 @@ def _ingest_experimental_document(
             process_document(
                 db=db,
                 document_id=document.id,
-                chunking_config=ChunkingConfig(
-                    strategy="section_aware"
-                ),
+                chunking_config=ChunkingConfig(strategy="section_aware"),
             )
 
             index_document(
@@ -248,9 +236,7 @@ def get_chunk_counts(
     with SessionLocal() as db:
         for filename, document_id in document_ids.items():
             count = db.scalar(
-                select(func.count(Chunk.id)).where(
-                    Chunk.document_id == document_id
-                )
+                select(func.count(Chunk.id)).where(Chunk.document_id == document_id)
             )
             counts[filename] = int(count or 0)
 
@@ -291,8 +277,7 @@ def load_baseline_report(
 
     if set(report.get("aggregate_metrics", {})) != set(evaluator.STRATEGIES):
         raise SectionAwareExperimentError(
-            "The baseline report does not contain all expected retrieval "
-            "strategies."
+            "The baseline report does not contain all expected retrieval strategies."
         )
 
     return report
@@ -363,14 +348,9 @@ def run_section_aware_experiment() -> dict:
             "Unable to initialize the cross-encoder for evaluation."
         ) from exc
 
-    reranker_load_latency_ms = (
-        perf_counter() - reranker_started_at
-    ) * 1000
+    reranker_load_latency_ms = (perf_counter() - reranker_started_at) * 1000
 
-    print(
-        "Cross-encoder initialized in "
-        f"{reranker_load_latency_ms:.2f} ms"
-    )
+    print(f"Cross-encoder initialized in {reranker_load_latency_ms:.2f} ms")
 
     print("\n" + "=" * 75)
     print("KNOWLEDGE INTELLIGENCE PLATFORM")
@@ -421,9 +401,7 @@ def run_section_aware_experiment() -> dict:
                     f"Median: {latency['median_ms']:.2f} ms"
                 )
 
-    experimental_aggregate = evaluator.calculate_aggregate_metrics(
-        query_results
-    )
+    experimental_aggregate = evaluator.calculate_aggregate_metrics(query_results)
 
     comparison = build_metric_comparison(
         baseline_aggregate=baseline_report["aggregate_metrics"],
@@ -469,9 +447,7 @@ def run_section_aware_experiment() -> dict:
         "baseline_chunk_counts": baseline_chunk_counts,
         "section_aware_chunk_counts": experimental_chunk_counts,
         "baseline_total_chunks": sum(baseline_chunk_counts.values()),
-        "section_aware_total_chunks": sum(
-            experimental_chunk_counts.values()
-        ),
+        "section_aware_total_chunks": sum(experimental_chunk_counts.values()),
         "evaluation_cutoff": evaluator.TOP_K,
         "query_count": len(query_results),
         "reranker": {

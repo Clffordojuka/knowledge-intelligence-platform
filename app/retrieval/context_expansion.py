@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -194,17 +193,13 @@ def expand_retrieved_context(
     if result.section_title is None:
         statement = statement.where(Chunk.section_title.is_(None))
     else:
-        statement = statement.where(
-            Chunk.section_title == result.section_title
-        )
+        statement = statement.where(Chunk.section_title == result.section_title)
 
     statement = statement.order_by(Chunk.chunk_index)
 
     candidate_chunks = list(db.scalars(statement).all())
 
-    chunks_by_index = {
-        chunk.chunk_index: chunk for chunk in candidate_chunks
-    }
+    chunks_by_index = {chunk.chunk_index: chunk for chunk in candidate_chunks}
 
     original_chunk = chunks_by_index.get(result.chunk_index)
 
@@ -227,10 +222,7 @@ def expand_retrieved_context(
         max_context_chars=max_context_chars,
     )
 
-    selected_chunks = [
-        chunks_by_index[index]
-        for index in sorted(selected_indexes)
-    ]
+    selected_chunks = [chunks_by_index[index] for index in sorted(selected_indexes)]
 
     expanded_content = _merge_chunk_content(selected_chunks)
 

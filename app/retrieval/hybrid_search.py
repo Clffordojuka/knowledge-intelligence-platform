@@ -64,9 +64,7 @@ def search_hybrid_chunks(
         raise ValueError("Candidate limit must be a positive integer.")
 
     if candidate_limit < limit:
-        raise ValueError(
-            "Candidate limit cannot be smaller than result limit."
-        )
+        raise ValueError("Candidate limit cannot be smaller than result limit.")
 
     if not isinstance(rerank, bool):
         raise ValueError("Rerank must be a boolean.")
@@ -75,9 +73,7 @@ def search_hybrid_chunks(
         raise ValueError("Document ID must be a UUID.")
 
     if document_id is not None and document_ids is not None:
-        raise ValueError(
-            "Specify either document_id or document_ids, not both."
-        )
+        raise ValueError("Specify either document_id or document_ids, not both.")
 
     if document_ids is not None:
         if not isinstance(document_ids, list) or not document_ids:
@@ -90,13 +86,8 @@ def search_hybrid_chunks(
             raise ValueError("Document IDs must not contain duplicates.")
 
     if query_instruction is not None:
-        if (
-            not isinstance(query_instruction, str)
-            or not query_instruction.strip()
-        ):
-            raise ValueError(
-                "Query instruction must be a non-empty string or None."
-            )
+        if not isinstance(query_instruction, str) or not query_instruction.strip():
+            raise ValueError("Query instruction must be a non-empty string or None.")
 
     try:
         semantic_results = search_similar_chunks(
@@ -139,9 +130,7 @@ def search_hybrid_chunks(
         FusionError,
         RerankingError,
     ) as exc:
-        raise HybridRetrievalError(
-            "Hybrid retrieval could not be completed."
-        ) from exc
+        raise HybridRetrievalError("Hybrid retrieval could not be completed.") from exc
 
     except Exception as exc:
         raise HybridRetrievalError(

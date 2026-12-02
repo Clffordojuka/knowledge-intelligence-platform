@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 from collections.abc import Callable
@@ -30,10 +29,7 @@ def make_request() -> GenerationRequest:
         evidence=(
             GenerationEvidence(
                 citation_id="C1",
-                text=(
-                    "Applicants must provide proof of identity "
-                    "and income."
-                ),
+                text=("Applicants must provide proof of identity and income."),
             ),
         ),
     )
@@ -42,9 +38,7 @@ def make_request() -> GenerationRequest:
 def make_output_text() -> str:
     return json.dumps(
         {
-            "answer": (
-                "Applicants must provide proof of identity and income."
-            ),
+            "answer": ("Applicants must provide proof of identity and income."),
             "citation_ids": ["C1"],
             "insufficient_evidence": False,
         }
@@ -67,7 +61,8 @@ def make_response_payload(
         "instructions": None,
         "max_output_tokens": 1200,
         "model": TEST_MODEL,
-        "output": output or [
+        "output": output
+        or [
             {
                 "id": "msg_mock_123",
                 "type": "message",
@@ -180,16 +175,12 @@ def test_real_sdk_handles_successful_structured_response():
     )
 
     assert isinstance(result, GenerationOutput)
-    assert result.answer == (
-        "Applicants must provide proof of identity and income."
-    )
+    assert result.answer == ("Applicants must provide proof of identity and income.")
     assert result.citation_ids == ("C1",)
     assert result.insufficient_evidence is False
 
     assert captured["method"] == "POST"
-    assert captured["url"] == (
-        "https://mock-openai.test/v1/responses"
-    )
+    assert captured["url"] == ("https://mock-openai.test/v1/responses")
     assert captured["authorization"] == f"Bearer {TEST_API_KEY}"
 
     request_body = captured["body"]
@@ -201,12 +192,8 @@ def test_real_sdk_handles_successful_structured_response():
 
     serialized_input = json.dumps(request_body["input"])
 
-    assert "What documents are required for a loan application?" in (
-        serialized_input
-    )
-    assert "Applicants must provide proof of identity and income." in (
-        serialized_input
-    )
+    assert "What documents are required for a loan application?" in (serialized_input)
+    assert "Applicants must provide proof of identity and income." in (serialized_input)
 
 
 def test_real_sdk_rate_limit_becomes_provider_rate_limit_error():

@@ -1,4 +1,3 @@
-
 import re
 from dataclasses import dataclass
 from math import isfinite
@@ -70,9 +69,7 @@ def search_bm25(
         raise ValueError("Document ID must be a UUID.")
 
     if document_id is not None and document_ids is not None:
-        raise ValueError(
-            "Specify either document_id or document_ids, not both."
-        )
+        raise ValueError("Specify either document_id or document_ids, not both.")
 
     if document_ids is not None:
         if not isinstance(document_ids, list) or not document_ids:
@@ -97,13 +94,9 @@ def search_bm25(
         )
 
         if document_id is not None:
-            statement = statement.where(
-                Chunk.document_id == document_id
-            )
+            statement = statement.where(Chunk.document_id == document_id)
         elif document_ids is not None:
-            statement = statement.where(
-                Chunk.document_id.in_(document_ids)
-            )
+            statement = statement.where(Chunk.document_id.in_(document_ids))
 
         rows = db.execute(statement).all()
 
@@ -124,28 +117,17 @@ def search_bm25(
         ]
 
         valid_indices = [
-            index
-            for index, tokens in enumerate(tokenized_corpus)
-            if tokens
+            index for index, tokens in enumerate(tokenized_corpus) if tokens
         ]
 
         if not valid_indices:
             return []
 
-        valid_chunks = [
-            chunks[index]
-            for index in valid_indices
-        ]
+        valid_chunks = [chunks[index] for index in valid_indices]
 
-        valid_filenames = [
-            filenames[index]
-            for index in valid_indices
-        ]
+        valid_filenames = [filenames[index] for index in valid_indices]
 
-        valid_corpus = [
-            tokenized_corpus[index]
-            for index in valid_indices
-        ]
+        valid_corpus = [tokenized_corpus[index] for index in valid_indices]
 
         bm25 = BM25Okapi(valid_corpus)
         scores = bm25.get_scores(query_tokens)
@@ -189,6 +171,4 @@ def search_bm25(
         raise
 
     except Exception as exc:
-        raise BM25RetrievalError(
-            "BM25 keyword retrieval failed."
-        ) from exc
+        raise BM25RetrievalError("BM25 keyword retrieval failed.") from exc

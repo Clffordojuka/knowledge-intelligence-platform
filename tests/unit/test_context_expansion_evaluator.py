@@ -1,4 +1,3 @@
-
 from uuid import uuid4
 
 import pytest
@@ -111,9 +110,7 @@ def test_build_baseline_unit_preserves_original_source_span():
     unit = evaluator._build_baseline_unit(chunk)
 
     assert unit.chunk_id == chunk.chunk_id
-    assert unit.source_spans == (
-        base.SourceSpan("policy.txt", 10, 25),
-    )
+    assert unit.source_spans == (base.SourceSpan("policy.txt", 10, 25),)
     assert unit.normalized_characters == 15
     assert unit.original_characters == 15
     assert unit.included_chunk_count == 1
@@ -154,13 +151,9 @@ def test_build_expanded_unit_merges_adjacent_source_spans():
     )
 
     assert unit.chunk_id == first.chunk_id
-    assert unit.source_spans == (
-        base.SourceSpan("policy.txt", 0, 20),
-    )
+    assert unit.source_spans == (base.SourceSpan("policy.txt", 0, 20),)
     assert unit.normalized_characters == 20
-    assert unit.original_characters == len(
-        base.normalize_text(result.content)
-    )
+    assert unit.original_characters == len(base.normalize_text(result.content))
     assert unit.included_chunk_count == 2
 
 
@@ -234,9 +227,7 @@ def test_pack_context_units_respects_character_budget():
 def test_context_metrics_accumulate_evidence_across_ranked_units():
     first = evaluator.ContextUnit(
         chunk_id=uuid4(),
-        source_spans=(
-            base.SourceSpan("policy.txt", 0, 10),
-        ),
+        source_spans=(base.SourceSpan("policy.txt", 0, 10),),
         normalized_characters=10,
         original_characters=10,
         included_chunk_count=1,
@@ -244,9 +235,7 @@ def test_context_metrics_accumulate_evidence_across_ranked_units():
 
     second = evaluator.ContextUnit(
         chunk_id=uuid4(),
-        source_spans=(
-            base.SourceSpan("policy.txt", 10, 20),
-        ),
+        source_spans=(base.SourceSpan("policy.txt", 10, 20),),
         normalized_characters=10,
         original_characters=10,
         included_chunk_count=1,
@@ -265,9 +254,7 @@ def test_context_metrics_accumulate_evidence_across_ranked_units():
 def test_expanded_context_can_cover_evidence_in_one_ranked_item():
     expanded_unit = evaluator.ContextUnit(
         chunk_id=uuid4(),
-        source_spans=(
-            base.SourceSpan("policy.txt", 0, 20),
-        ),
+        source_spans=(base.SourceSpan("policy.txt", 0, 20),),
         normalized_characters=20,
         original_characters=10,
         included_chunk_count=2,
@@ -286,9 +273,7 @@ def test_expanded_context_can_cover_evidence_in_one_ranked_item():
 def test_context_budget_only_counts_evidence_inside_included_prefix():
     unit = evaluator.ContextUnit(
         chunk_id=uuid4(),
-        source_spans=(
-            base.SourceSpan("policy.txt", 0, 2000),
-        ),
+        source_spans=(base.SourceSpan("policy.txt", 0, 2000),),
         normalized_characters=2000,
         original_characters=2000,
         included_chunk_count=1,
@@ -299,14 +284,8 @@ def test_context_budget_only_counts_evidence_inside_included_prefix():
         evidence_targets=[make_target(1500, 1510)],
     )
 
-    assert (
-        result["context_budgets"]["1000"]["evidence_recall"]
-        == 0.0
-    )
-    assert (
-        result["context_budgets"]["2000"]["evidence_recall"]
-        == 1.0
-    )
+    assert result["context_budgets"]["1000"]["evidence_recall"] == 0.0
+    assert result["context_budgets"]["2000"]["evidence_recall"] == 1.0
 
 
 def test_context_metrics_reject_empty_evidence_targets():

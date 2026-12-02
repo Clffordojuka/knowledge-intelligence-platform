@@ -1,4 +1,3 @@
-
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -17,9 +16,10 @@ def make_chunk(content: str, index: int):
 
 
 def test_normalize_text_collapses_case_and_whitespace():
-    assert evaluator.normalize_text(
-        "  CREDIT   POLICY\n APPROVAL "
-    ) == "credit policy approval"
+    assert (
+        evaluator.normalize_text("  CREDIT   POLICY\n APPROVAL ")
+        == "credit policy approval"
+    )
 
 
 def test_find_all_occurrences_returns_all_positions():
@@ -89,9 +89,7 @@ def test_build_evidence_targets_maps_phrase_to_source_span():
     start = normalized_source.find("identity must be verified")
 
     assert targets[0].spans[0].start == start
-    assert targets[0].spans[0].end == (
-        start + len("identity must be verified")
-    )
+    assert targets[0].spans[0].end == (start + len("identity must be verified"))
 
 
 def test_build_evidence_targets_rejects_missing_phrase():
@@ -247,9 +245,8 @@ def test_context_budget_counts_overlapping_chunk_text_again():
         character_budget=100,
     )
 
-    expected_characters = (
-        len(evaluator.normalize_text(first.content))
-        + len(evaluator.normalize_text(second.content))
+    expected_characters = len(evaluator.normalize_text(first.content)) + len(
+        evaluator.normalize_text(second.content)
     )
 
     assert consumed == expected_characters

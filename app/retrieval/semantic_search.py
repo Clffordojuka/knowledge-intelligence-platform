@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from math import isfinite
 from uuid import UUID
@@ -60,9 +59,7 @@ def _build_document_filter(
             must=[
                 FieldCondition(
                     key="document_id",
-                    match=MatchAny(
-                        any=[str(item) for item in document_ids]
-                    ),
+                    match=MatchAny(any=[str(item) for item in document_ids]),
                 )
             ]
         )
@@ -142,9 +139,7 @@ def search_similar_chunks(
         raise ValueError("Document ID must be a UUID.")
 
     if document_id is not None and document_ids is not None:
-        raise ValueError(
-            "Specify either document_id or document_ids, not both."
-        )
+        raise ValueError("Specify either document_id or document_ids, not both.")
 
     if document_ids is not None:
         if not isinstance(document_ids, list) or not document_ids:
@@ -157,13 +152,8 @@ def search_similar_chunks(
             raise ValueError("Document IDs must not contain duplicates.")
 
     if query_instruction is not None:
-        if (
-            not isinstance(query_instruction, str)
-            or not query_instruction.strip()
-        ):
-            raise ValueError(
-                "Query instruction must be a non-empty string or None."
-            )
+        if not isinstance(query_instruction, str) or not query_instruction.strip():
+            raise ValueError("Query instruction must be a non-empty string or None.")
 
     if score_threshold is not None:
         if (
@@ -173,15 +163,12 @@ def search_similar_chunks(
             or not -1.0 <= score_threshold <= 1.0
         ):
             raise ValueError(
-                "Score threshold must be a finite cosine score "
-                "between -1.0 and 1.0."
+                "Score threshold must be a finite cosine score between -1.0 and 1.0."
             )
 
     try:
         embedder = (
-            get_embedding_service()
-            if embedding_service is None
-            else embedding_service
+            get_embedding_service() if embedding_service is None else embedding_service
         )
 
         normalized_query = query.strip()
@@ -200,9 +187,7 @@ def search_similar_chunks(
                 "the configured Qdrant vector dimension."
             )
 
-        qdrant_client = (
-            get_qdrant_client() if client is None else client
-        )
+        qdrant_client = get_qdrant_client() if client is None else client
 
         query_filter = _build_document_filter(
             document_id=document_id,
@@ -219,10 +204,7 @@ def search_similar_chunks(
             with_vectors=False,
         )
 
-        return [
-            _parse_search_result(point)
-            for point in response.points
-        ]
+        return [_parse_search_result(point) for point in response.points]
 
     except RetrievalError:
         raise

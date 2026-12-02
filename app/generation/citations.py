@@ -1,4 +1,3 @@
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -105,14 +104,10 @@ def validate_generation_citations(
     """Validate generated citation IDs and return citations in answer order."""
 
     if not isinstance(output, GenerationOutput):
-        raise CitationValidationError(
-            "output must be a GenerationOutput instance."
-        )
+        raise CitationValidationError("output must be a GenerationOutput instance.")
 
     if not isinstance(available_citations, (list, tuple)):
-        raise CitationValidationError(
-            "available_citations must be a list or tuple."
-        )
+        raise CitationValidationError("available_citations must be a list or tuple.")
 
     citation_registry: dict[str, Citation] = {}
 
@@ -151,11 +146,7 @@ def validate_generation_citations(
 
     if unknown_ids:
         raise CitationValidationError(
-            "Generated output contains unknown citation IDs: "
-            + ", ".join(unknown_ids)
+            "Generated output contains unknown citation IDs: " + ", ".join(unknown_ids)
         )
 
-    return tuple(
-        citation_registry[citation_id]
-        for citation_id in output.citation_ids
-    )
+    return tuple(citation_registry[citation_id] for citation_id in output.citation_ids)

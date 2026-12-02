@@ -1,4 +1,3 @@
-
 from typing import Protocol
 
 from app.generation.schemas import GenerationOutput, GenerationRequest

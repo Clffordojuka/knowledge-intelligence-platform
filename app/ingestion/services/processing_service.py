@@ -1,4 +1,3 @@
-
 import logging
 from pathlib import Path
 from uuid import UUID
@@ -90,9 +89,7 @@ def process_document(
         db.add_all(persisted_chunks)
 
         document.page_count = extraction.page_count
-        document.extracted_char_count = sum(
-            len(page.text) for page in extraction.pages
-        )
+        document.extracted_char_count = sum(len(page.text) for page in extraction.pages)
         document.status = "completed"
         document.error_message = None
 

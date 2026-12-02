@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -10,43 +9,30 @@ from app.database.session import SessionLocal
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CORPUS_DIR = PROJECT_ROOT / "data" / "evaluation" / "corpus"
 OUTPUT_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "evaluation"
-    / "retrieval_error_analysis_corpus.json"
+    PROJECT_ROOT / "data" / "evaluation" / "retrieval_error_analysis_corpus.json"
 )
 
 
 def export_benchmark_chunks() -> None:
-    expected_files = sorted(
-        path.name for path in CORPUS_DIR.glob("*.txt")
-    )
+    expected_files = sorted(path.name for path in CORPUS_DIR.glob("*.txt"))
 
     if not expected_files:
-        raise RuntimeError(
-            f"No benchmark corpus files found in {CORPUS_DIR}"
-        )
+        raise RuntimeError(f"No benchmark corpus files found in {CORPUS_DIR}")
 
     session = SessionLocal()
 
     try:
         documents = session.scalars(
-            select(Document).where(
-                Document.filename.in_(expected_files)
-            )
+            select(Document).where(Document.filename.in_(expected_files))
         ).all()
 
         documents_by_name = {}
 
         for document in documents:
-            documents_by_name.setdefault(
-                document.filename, []
-            ).append(document)
+            documents_by_name.setdefault(document.filename, []).append(document)
 
         missing_files = [
-            filename
-            for filename in expected_files
-            if filename not in documents_by_name
+            filename for filename in expected_files if filename not in documents_by_name
         ]
 
         duplicate_files = [
@@ -57,19 +43,15 @@ def export_benchmark_chunks() -> None:
 
         if missing_files:
             raise RuntimeError(
-                f"Benchmark documents missing from PostgreSQL: "
-                f"{missing_files}"
+                f"Benchmark documents missing from PostgreSQL: {missing_files}"
             )
 
         if duplicate_files:
             raise RuntimeError(
-                f"Multiple database records found for: "
-                f"{duplicate_files}"
+                f"Multiple database records found for: {duplicate_files}"
             )
 
-        document_ids = [
-            document.id for document in documents
-        ]
+        document_ids = [document.id for document in documents]
 
         chunks = session.scalars(
             select(Chunk)
@@ -83,9 +65,7 @@ def export_benchmark_chunks() -> None:
         chunks_by_document = {}
 
         for chunk in chunks:
-            chunks_by_document.setdefault(
-                chunk.document_id, []
-            ).append(chunk)
+            chunks_by_document.setdefault(chunk.document_id, []).append(chunk)
 
         export_documents = []
 
@@ -93,9 +73,7 @@ def export_benchmark_chunks() -> None:
             documents,
             key=lambda item: item.filename,
         ):
-            document_chunks = chunks_by_document.get(
-                document.id, []
-            )
+            document_chunks = chunks_by_document.get(document.id, [])
 
             export_documents.append(
                 {
@@ -104,9 +82,7 @@ def export_benchmark_chunks() -> None:
                     "status": document.status,
                     "indexing_status": document.indexing_status,
                     "page_count": document.page_count,
-                    "extracted_char_count": (
-                        document.extracted_char_count
-                    ),
+                    "extracted_char_count": (document.extracted_char_count),
                     "chunk_count": len(document_chunks),
                     "chunks": [
                         {
@@ -149,10 +125,7 @@ def export_benchmark_chunks() -> None:
         print("=" * 70)
 
         for document in export_documents:
-            print(
-                f"{document['filename']}: "
-                f"{document['chunk_count']} chunks"
-            )
+            print(f"{document['filename']}: {document['chunk_count']} chunks")
 
         print("-" * 70)
         print(f"Documents exported: {len(export_documents)}")

@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 import pytest
@@ -21,9 +20,7 @@ from app.retrieval.context_assembly import (
 def assembled_context() -> AssembledContext:
     document_id = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 
-    evidence_one = (
-        "A borrower must provide a valid national identity document."
-    )
+    evidence_one = "A borrower must provide a valid national identity document."
     evidence_two = "Proof of income must also be submitted."
 
     source_one = ContextSource(
@@ -107,24 +104,19 @@ def test_builds_generation_request_and_citations(
 def test_assigns_sequential_citation_ids(
     citation_bundle: CitationBundle,
 ) -> None:
-    assert [
-        item.citation_id for item in citation_bundle.request.evidence
-    ] == ["C1", "C2"]
+    assert [item.citation_id for item in citation_bundle.request.evidence] == [
+        "C1",
+        "C2",
+    ]
 
-    assert [
-        item.citation_id for item in citation_bundle.citations
-    ] == ["C1", "C2"]
+    assert [item.citation_id for item in citation_bundle.citations] == ["C1", "C2"]
 
 
 def test_preserves_evidence_text_exactly(
     citation_bundle: CitationBundle,
 ) -> None:
-    request_evidence = [
-        item.text for item in citation_bundle.request.evidence
-    ]
-    citation_evidence = [
-        item.evidence for item in citation_bundle.citations
-    ]
+    request_evidence = [item.text for item in citation_bundle.request.evidence]
+    citation_evidence = [item.evidence for item in citation_bundle.citations]
 
     assert request_evidence == citation_evidence
 
@@ -138,9 +130,7 @@ def test_preserves_document_and_chunk_provenance(
     assert first.section_title == "Identity Verification"
     assert first.page_start == 1
     assert first.page_end == 1
-    assert first.chunk_ids == (
-        UUID("11111111-1111-1111-1111-111111111111"),
-    )
+    assert first.chunk_ids == (UUID("11111111-1111-1111-1111-111111111111"),)
 
 
 def test_rejects_empty_question(

@@ -1,4 +1,3 @@
-
 import hashlib
 import json
 from pathlib import Path
@@ -31,9 +30,7 @@ EVALUATION_DIR = PROJECT_ROOT / "data" / "evaluation"
 CORPUS_DIR = EVALUATION_DIR / "corpus"
 DATASET_PATH = EVALUATION_DIR / "retrieval_dataset_v2.json"
 
-RESULTS_PATH = (
-    EVALUATION_DIR / "retrieval_results_reliability_experiment.json"
-)
+RESULTS_PATH = EVALUATION_DIR / "retrieval_results_reliability_experiment.json"
 
 TOP_K = 5
 HYBRID_CANDIDATE_LIMIT = 20
@@ -43,9 +40,7 @@ RANDOM_SEED = 42
 
 # Fixed instruction for the controlled BGE query-instruction experiment.
 # The same instruction is used for semantic and hybrid instructed retrieval.
-QUERY_INSTRUCTION = (
-    "Represent this sentence for searching relevant passages: "
-)
+QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 
 STRATEGIES = (
     "semantic",
@@ -85,9 +80,7 @@ def load_dataset() -> dict:
         ) from exc
 
     if not isinstance(dataset, dict):
-        raise RetrievalEvaluationError(
-            "The evaluation dataset must be a JSON object."
-        )
+        raise RetrievalEvaluationError("The evaluation dataset must be a JSON object.")
 
     corpus_files = dataset.get("corpus_files")
     queries = dataset.get("queries")
@@ -108,14 +101,8 @@ def load_dataset() -> dict:
         raise RetrievalEvaluationError("Duplicate corpus filenames.")
 
     for filename in corpus_files:
-        if (
-            Path(filename).name != filename
-            or "\\" in filename
-            or "/" in filename
-        ):
-            raise RetrievalEvaluationError(
-                f"Invalid corpus filename: {filename}"
-            )
+        if Path(filename).name != filename or "\\" in filename or "/" in filename:
+            raise RetrievalEvaluationError(f"Invalid corpus filename: {filename}")
 
         if not (CORPUS_DIR / filename).is_file():
             raise RetrievalEvaluationError(
@@ -123,17 +110,13 @@ def load_dataset() -> dict:
             )
 
     if not isinstance(queries, list) or not queries:
-        raise RetrievalEvaluationError(
-            "The evaluation dataset must contain queries."
-        )
+        raise RetrievalEvaluationError("The evaluation dataset must contain queries.")
 
     query_ids = set()
 
     for item in queries:
         if not isinstance(item, dict):
-            raise RetrievalEvaluationError(
-                "Every evaluation query must be an object."
-            )
+            raise RetrievalEvaluationError("Every evaluation query must be an object.")
 
         query_id = item.get("id")
         query = item.get("query")
@@ -143,14 +126,10 @@ def load_dataset() -> dict:
             raise RetrievalEvaluationError("Invalid query ID.")
 
         if query_id in query_ids:
-            raise RetrievalEvaluationError(
-                f"Duplicate query ID: {query_id}"
-            )
+            raise RetrievalEvaluationError(f"Duplicate query ID: {query_id}")
 
         if not isinstance(query, str) or not query.strip():
-            raise RetrievalEvaluationError(
-                f"Query {query_id} has invalid query text."
-            )
+            raise RetrievalEvaluationError(f"Query {query_id} has invalid query text.")
 
         if not isinstance(evidence, list) or not evidence:
             raise RetrievalEvaluationError(
@@ -248,16 +227,13 @@ def get_or_upload_benchmark_documents(
                     or upload_data.get("indexing_status") != "completed"
                 ):
                     raise RetrievalEvaluationError(
-                        f"Benchmark document {filename} "
-                        "was not fully indexed."
+                        f"Benchmark document {filename} was not fully indexed."
                     )
 
                 document_ids[filename] = UUID(upload_data["id"])
 
     if len(document_ids) != len(corpus_files):
-        raise RetrievalEvaluationError(
-            "Not all benchmark documents were registered."
-        )
+        raise RetrievalEvaluationError("Not all benchmark documents were registered.")
 
     return document_ids
 
@@ -398,9 +374,7 @@ def _summarize_latency(latencies: list[float]) -> dict[str, float | list[float]]
     """Summarize measured wall-clock latency values in milliseconds."""
 
     if not latencies:
-        raise RetrievalEvaluationError(
-            "Cannot summarize an empty latency sample."
-        )
+        raise RetrievalEvaluationError("Cannot summarize an empty latency sample.")
 
     return {
         "mean_ms": round(mean(latencies), 3),
@@ -428,18 +402,14 @@ def evaluate_query(
         or not isinstance(warmup_runs, int)
         or warmup_runs < 0
     ):
-        raise RetrievalEvaluationError(
-            "warmup_runs must be a non-negative integer."
-        )
+        raise RetrievalEvaluationError("warmup_runs must be a non-negative integer.")
 
     if (
         isinstance(measured_trials, bool)
         or not isinstance(measured_trials, int)
         or measured_trials < 1
     ):
-        raise RetrievalEvaluationError(
-            "measured_trials must be a positive integer."
-        )
+        raise RetrievalEvaluationError("measured_trials must be a positive integer.")
 
     query_id = query_item["id"]
     query = query_item["query"]
@@ -491,8 +461,7 @@ def evaluate_query(
                 for result in results
             ):
                 raise RetrievalEvaluationError(
-                    f"{strategy} returned a result outside the benchmark "
-                    "corpus."
+                    f"{strategy} returned a result outside the benchmark corpus."
                 )
 
             retrieved_ids = [result.chunk_id for result in results]
@@ -513,27 +482,20 @@ def evaluate_query(
         latency_summary = _summarize_latency(latency_samples[strategy])
 
         averaged_metrics = {
-            metric: mean(
-                sample[metric] for sample in metric_samples[strategy]
-            )
+            metric: mean(sample[metric] for sample in metric_samples[strategy])
             for metric in METRIC_NAMES
         }
 
         strategy_results[strategy] = {
             "retrieved_count": len(results),
-            "retrieved_chunk_ids": [
-                str(result.chunk_id) for result in results
-            ],
-            "retrieved_document_ids": [
-                str(result.document_id) for result in results
-            ],
+            "retrieved_chunk_ids": [str(result.chunk_id) for result in results],
+            "retrieved_document_ids": [str(result.document_id) for result in results],
             # Keep latency_ms as a compatibility field; it now represents
             # the median of the measured trials.
             "latency_ms": latency_summary["median_ms"],
             "latency": latency_summary,
             "metrics": {
-                metric: round(value, 6)
-                for metric, value in averaged_metrics.items()
+                metric: round(value, 6) for metric, value in averaged_metrics.items()
             },
         }
 
@@ -553,9 +515,7 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
     """Calculate macro-averaged retrieval metrics and latency statistics."""
 
     if not query_results:
-        raise RetrievalEvaluationError(
-            "Cannot aggregate an empty evaluation result."
-        )
+        raise RetrievalEvaluationError("Cannot aggregate an empty evaluation result.")
 
     aggregate = {}
 
@@ -583,15 +543,9 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
             for result in query_results
         ]
 
-        aggregate[strategy]["mean_latency_ms"] = mean(
-            per_query_mean_latencies
-        )
-        aggregate[strategy]["median_latency_ms"] = median(
-            per_query_median_latencies
-        )
-        aggregate[strategy]["overall_trial_mean_latency_ms"] = mean(
-            all_trial_latencies
-        )
+        aggregate[strategy]["mean_latency_ms"] = mean(per_query_mean_latencies)
+        aggregate[strategy]["median_latency_ms"] = median(per_query_median_latencies)
+        aggregate[strategy]["overall_trial_mean_latency_ms"] = mean(all_trial_latencies)
         aggregate[strategy]["overall_trial_median_latency_ms"] = median(
             all_trial_latencies
         )
@@ -615,14 +569,9 @@ def run_retrieval_evaluation() -> dict:
             "Unable to initialize the cross-encoder for evaluation."
         ) from exc
 
-    reranker_load_latency_ms = (
-        perf_counter() - reranker_load_started
-    ) * 1000
+    reranker_load_latency_ms = (perf_counter() - reranker_load_started) * 1000
 
-    print(
-        "Cross-encoder initialized in "
-        f"{reranker_load_latency_ms:.2f} ms"
-    )
+    print(f"Cross-encoder initialized in {reranker_load_latency_ms:.2f} ms")
 
     print("\n" + "=" * 75)
     print("KNOWLEDGE INTELLIGENCE PLATFORM")
@@ -706,8 +655,7 @@ def run_retrieval_evaluation() -> dict:
         "dataset_name": dataset["dataset_name"],
         "dataset_version": dataset["version"],
         "corpus_documents": {
-            filename: str(document_id)
-            for filename, document_id in document_ids.items()
+            filename: str(document_id) for filename, document_id in document_ids.items()
         },
         "corpus_document_count": len(document_ids),
         "evaluation_cutoff": TOP_K,
@@ -748,8 +696,7 @@ def run_retrieval_evaluation() -> dict:
         f"{len(query_results) * len(STRATEGIES) * MEASURED_TRIALS}"
     )
     print(
-        "Warm-up retrieval calls: "
-        f"{len(query_results) * len(STRATEGIES) * WARMUP_RUNS}"
+        f"Warm-up retrieval calls: {len(query_results) * len(STRATEGIES) * WARMUP_RUNS}"
     )
 
     return report

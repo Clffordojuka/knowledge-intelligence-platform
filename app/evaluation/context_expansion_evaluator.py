@@ -1,4 +1,3 @@
-
 import json
 from dataclasses import dataclass
 from statistics import mean, median
@@ -15,9 +14,7 @@ from app.retrieval.context_expansion import (
 from app.retrieval.fusion import HybridSearchResult
 from app.retrieval.reranking import RerankingError, get_reranker
 
-RESULTS_PATH = (
-    base.EVALUATION_DIR / "retrieval_results_context_expansion.json"
-)
+RESULTS_PATH = base.EVALUATION_DIR / "retrieval_results_context_expansion.json"
 
 EXPANSION_BEFORE = 1
 EXPANSION_AFTER = 1
@@ -125,9 +122,7 @@ def _build_expanded_unit(
         chunk_id=original_chunk.chunk_id,
         source_spans=tuple(source_spans),
         normalized_characters=len(base.normalize_text(expanded.content)),
-        original_characters=len(
-            base.normalize_text(original_chunk.content)
-        ),
+        original_characters=len(base.normalize_text(original_chunk.content)),
         included_chunk_count=len(expanded.chunk_ids),
     )
 
@@ -220,14 +215,9 @@ def calculate_context_metrics(
     """Calculate evidence coverage for a ranked sequence of context items."""
 
     if not evidence_targets:
-        raise ContextExpansionEvaluationError(
-            "Evidence targets must not be empty."
-        )
+        raise ContextExpansionEvaluationError("Evidence targets must not be empty.")
 
-    first_covering_rank = {
-        target.evidence_id: None
-        for target in evidence_targets
-    }
+    first_covering_rank = {target.evidence_id: None for target in evidence_targets}
 
     accumulated_spans = []
 
@@ -247,28 +237,19 @@ def calculate_context_metrics(
 
     for cutoff in base.CHUNK_CUTOFFS:
         covered_count = sum(
-            rank is not None and rank <= cutoff
-            for rank in first_covering_rank.values()
+            rank is not None and rank <= cutoff for rank in first_covering_rank.values()
         )
 
-        metrics[f"evidence_recall_at_{cutoff}"] = (
-            covered_count / evidence_count
-        )
+        metrics[f"evidence_recall_at_{cutoff}"] = covered_count / evidence_count
 
     reciprocal_ranks = [
-        1.0 / rank if rank is not None else 0.0
-        for rank in first_covering_rank.values()
+        1.0 / rank if rank is not None else 0.0 for rank in first_covering_rank.values()
     ]
 
-    metrics["evidence_mean_reciprocal_rank"] = mean(
-        reciprocal_ranks
-    )
+    metrics["evidence_mean_reciprocal_rank"] = mean(reciprocal_ranks)
 
     metrics["evidence_hit_rate_at_5"] = float(
-        any(
-            rank is not None and rank <= 5
-            for rank in first_covering_rank.values()
-        )
+        any(rank is not None and rank <= 5 for rank in first_covering_rank.values())
     )
 
     context_budgets = {}
@@ -298,9 +279,7 @@ def calculate_context_metrics(
             "evidence_id": target.evidence_id,
             "filename": target.filename,
             "phrase": target.phrase,
-            "first_covering_rank": first_covering_rank[
-                target.evidence_id
-            ],
+            "first_covering_rank": first_covering_rank[target.evidence_id],
         }
         for target in evidence_targets
     ]
@@ -325,9 +304,7 @@ def _evaluate_strategy(
 
     retrieval_started = perf_counter()
     results = operation()
-    retrieval_latency_ms = (
-        perf_counter() - retrieval_started
-    ) * 1000
+    retrieval_latency_ms = (perf_counter() - retrieval_started) * 1000
 
     baseline_units = []
     expanded_units = []
@@ -353,9 +330,7 @@ def _evaluate_strategy(
                 f"{strategy} returned inconsistent chunk metadata."
             )
 
-        baseline_units.append(
-            _build_baseline_unit(indexed_chunk)
-        )
+        baseline_units.append(_build_baseline_unit(indexed_chunk))
 
         expanded = expand_retrieved_context(
             db=db,
@@ -376,31 +351,24 @@ def _evaluate_strategy(
             {
                 "chunk_id": str(result.chunk_id),
                 "original_characters": expanded_unit.original_characters,
-                "expanded_characters": (
-                    expanded_unit.normalized_characters
-                ),
+                "expanded_characters": (expanded_unit.normalized_characters),
                 "added_characters": max(
                     0,
                     expanded_unit.normalized_characters
                     - expanded_unit.original_characters,
                 ),
-                "included_chunk_count": (
-                    expanded_unit.included_chunk_count
-                ),
+                "included_chunk_count": (expanded_unit.included_chunk_count),
                 "added_chunk_count": max(
                     0,
                     expanded_unit.included_chunk_count - 1,
                 ),
                 "expanded_chunk_ids": [
-                    str(chunk_id)
-                    for chunk_id in expanded.chunk_ids
+                    str(chunk_id) for chunk_id in expanded.chunk_ids
                 ],
             }
         )
 
-    expansion_latency_ms = (
-        perf_counter() - expansion_started
-    ) * 1000
+    expansion_latency_ms = (perf_counter() - expansion_started) * 1000
 
     baseline_evaluation = calculate_context_metrics(
         units=baseline_units,
@@ -412,15 +380,9 @@ def _evaluate_strategy(
         evidence_targets=evidence_targets,
     )
 
-    total_added_characters = sum(
-        item["added_characters"]
-        for item in expansion_details
-    )
+    total_added_characters = sum(item["added_characters"] for item in expansion_details)
 
-    total_added_chunks = sum(
-        item["added_chunk_count"]
-        for item in expansion_details
-    )
+    total_added_chunks = sum(item["added_chunk_count"] for item in expansion_details)
 
     return {
         "retrieved_count": len(results),
@@ -430,21 +392,17 @@ def _evaluate_strategy(
         "expanded": expanded_evaluation,
         "expansion_summary": {
             "expanded_result_count": sum(
-                item["included_chunk_count"] > 1
-                for item in expansion_details
+                item["included_chunk_count"] > 1 for item in expansion_details
             ),
             "total_added_chunks": total_added_chunks,
             "total_added_characters": total_added_characters,
             "mean_added_characters_per_result": (
-                total_added_characters / len(results)
-                if results else 0.0
+                total_added_characters / len(results) if results else 0.0
             ),
             "mean_included_chunks_per_result": (
-                mean(
-                    item["included_chunk_count"]
-                    for item in expansion_details
-                )
-                if expansion_details else 0.0
+                mean(item["included_chunk_count"] for item in expansion_details)
+                if expansion_details
+                else 0.0
             ),
         },
         "expansion_details": expansion_details,
@@ -513,19 +471,14 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
 
         for condition in ("baseline", "expanded"):
             metric_names = [
-                *[
-                    f"evidence_recall_at_{cutoff}"
-                    for cutoff in base.CHUNK_CUTOFFS
-                ],
+                *[f"evidence_recall_at_{cutoff}" for cutoff in base.CHUNK_CUTOFFS],
                 "evidence_mean_reciprocal_rank",
                 "evidence_hit_rate_at_5",
             ]
 
             metrics = {
                 metric: mean(
-                    result["strategies"][strategy][condition][
-                        "metrics"
-                    ][metric]
+                    result["strategies"][strategy][condition]["metrics"][metric]
                     for result in query_results
                 )
                 for metric in metric_names
@@ -534,18 +487,15 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
             for budget in base.CONTEXT_CHAR_BUDGETS:
                 key = str(budget)
 
-                metrics[
-                    f"evidence_recall_at_{budget}_characters"
-                ] = mean(
-                    result["strategies"][strategy][condition][
-                        "context_budgets"
-                    ][key]["evidence_recall"]
+                metrics[f"evidence_recall_at_{budget}_characters"] = mean(
+                    result["strategies"][strategy][condition]["context_budgets"][key][
+                        "evidence_recall"
+                    ]
                     for result in query_results
                 )
 
             strategy_aggregate[condition] = {
-                metric: round(value, 6)
-                for metric, value in metrics.items()
+                metric: round(value, 6) for metric, value in metrics.items()
             }
 
         expansion_latencies = [
@@ -566,31 +516,17 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
         ]
 
         added_chunks = [
-            result["strategies"][strategy]["expansion_summary"][
-                "total_added_chunks"
-            ]
+            result["strategies"][strategy]["expansion_summary"]["total_added_chunks"]
             for result in query_results
         ]
 
         strategy_aggregate["cost"] = {
-            "mean_retrieval_latency_ms": round(
-                mean(retrieval_latencies), 3
-            ),
-            "median_retrieval_latency_ms": round(
-                median(retrieval_latencies), 3
-            ),
-            "mean_expansion_latency_ms": round(
-                mean(expansion_latencies), 3
-            ),
-            "median_expansion_latency_ms": round(
-                median(expansion_latencies), 3
-            ),
-            "mean_added_characters_per_query": round(
-                mean(added_characters), 3
-            ),
-            "mean_added_chunks_per_query": round(
-                mean(added_chunks), 3
-            ),
+            "mean_retrieval_latency_ms": round(mean(retrieval_latencies), 3),
+            "median_retrieval_latency_ms": round(median(retrieval_latencies), 3),
+            "mean_expansion_latency_ms": round(mean(expansion_latencies), 3),
+            "median_expansion_latency_ms": round(median(expansion_latencies), 3),
+            "mean_added_characters_per_query": round(mean(added_characters), 3),
+            "mean_added_chunks_per_query": round(mean(added_chunks), 3),
         }
 
         aggregate[strategy] = strategy_aggregate
@@ -629,9 +565,7 @@ def run_context_expansion_evaluation() -> dict:
 
     dataset = base.load_dataset()
 
-    document_mappings = base.load_experiment_document_ids(
-        dataset["corpus_files"]
-    )
+    document_mappings = base.load_experiment_document_ids(dataset["corpus_files"])
 
     print("\nLoading cross-encoder model...")
 
@@ -658,12 +592,8 @@ def run_context_expansion_evaluation() -> dict:
                 )
             )
 
-            corpus_metadata["embedding_model"] = (
-                settings.embedding_model_name
-            )
-            corpus_metadata["reranker_model"] = (
-                settings.reranker_model_name
-            )
+            corpus_metadata["embedding_model"] = settings.embedding_model_name
+            corpus_metadata["reranker_model"] = settings.reranker_model_name
 
             loaded_variants[variant] = {
                 "chunk_index": chunk_index,
@@ -674,8 +604,7 @@ def run_context_expansion_evaluation() -> dict:
             all_query_results[variant] = []
 
         retrieval_limit = max(
-            item["metadata"]["total_chunk_count"]
-            for item in loaded_variants.values()
+            item["metadata"]["total_chunk_count"] for item in loaded_variants.values()
         )
 
         print(f"\nCommon retrieval limit: {retrieval_limit}")
@@ -729,12 +658,8 @@ def run_context_expansion_evaluation() -> dict:
             ),
             "expansion_before": EXPANSION_BEFORE,
             "expansion_after": EXPANSION_AFTER,
-            "max_expanded_context_characters": (
-                MAX_EXPANDED_CONTEXT_CHARS
-            ),
-            "context_character_budgets": list(
-                base.CONTEXT_CHAR_BUDGETS
-            ),
+            "max_expanded_context_characters": (MAX_EXPANDED_CONTEXT_CHARS),
+            "context_character_budgets": list(base.CONTEXT_CHAR_BUDGETS),
             "chunk_cutoffs": list(base.CHUNK_CUTOFFS),
             "retrieval_limit": retrieval_limit,
             "strategies": list(base.STRATEGIES),
@@ -756,8 +681,7 @@ def run_context_expansion_evaluation() -> dict:
         "dataset_version": dataset["version"],
         "query_count": len(dataset["queries"]),
         "corpus_variants": {
-            variant: data["metadata"]
-            for variant, data in loaded_variants.items()
+            variant: data["metadata"] for variant, data in loaded_variants.items()
         },
         "aggregate_metrics": aggregate_metrics,
         "comparison": {
@@ -813,8 +737,7 @@ def run_context_expansion_evaluation() -> dict:
                 f"{cost['mean_added_characters_per_query']:.1f}"
             )
             print(
-                "    Expansion latency:   "
-                f"{cost['mean_expansion_latency_ms']:.2f} ms"
+                f"    Expansion latency:   {cost['mean_expansion_latency_ms']:.2f} ms"
             )
 
     print("\n" + "=" * 75)

@@ -1,4 +1,3 @@
-
 import json
 from statistics import mean, median
 from time import perf_counter
@@ -18,9 +17,7 @@ from app.retrieval.context_expansion import (
 from app.retrieval.fusion import HybridSearchResult
 from app.retrieval.reranking import RerankingError, get_reranker
 
-RESULTS_PATH = (
-    base.EVALUATION_DIR / "retrieval_results_context_assembly.json"
-)
+RESULTS_PATH = base.EVALUATION_DIR / "retrieval_results_context_assembly.json"
 
 MAX_ASSEMBLED_CONTEXT_CHARS = 12_000
 MAX_OVERLAP_CHARS = 1_000
@@ -92,16 +89,12 @@ def build_assembled_source_spans(
                 f"Invalid included-text range for chunk {source.chunk_id}."
             )
 
-        included_text = base.normalize_text(
-            indexed_chunk.content[raw_start:raw_end]
-        )
+        included_text = base.normalize_text(indexed_chunk.content[raw_start:raw_end])
 
         if not included_text:
             continue
 
-        normalized_prefix = base.normalize_text(
-            indexed_chunk.content[:raw_start]
-        )
+        normalized_prefix = base.normalize_text(indexed_chunk.content[:raw_start])
 
         approximate_offset = len(normalized_prefix)
 
@@ -130,8 +123,7 @@ def build_assembled_source_spans(
 
         if source_end > indexed_chunk.source_end:
             raise ContextAssemblyEvaluationError(
-                f"Mapped source range exceeds chunk boundaries: "
-                f"{source.chunk_id}."
+                f"Mapped source range exceeds chunk boundaries: {source.chunk_id}."
             )
 
         spans.append(
@@ -153,9 +145,7 @@ def calculate_assembled_evidence_metrics(
     """Measure evidence coverage in the actual assembled context."""
 
     if not evidence_targets:
-        raise ContextAssemblyEvaluationError(
-            "Evidence targets must not be empty."
-        )
+        raise ContextAssemblyEvaluationError("Evidence targets must not be empty.")
 
     source_spans = build_assembled_source_spans(
         assembled=assembled,
@@ -238,13 +228,9 @@ def _build_expanded_units(
             ContextUnit(
                 chunk_id=expanded.retrieval_result.chunk_id,
                 source_spans=tuple(source_spans),
-                normalized_characters=len(
-                    base.normalize_text(expanded.content)
-                ),
+                normalized_characters=len(base.normalize_text(expanded.content)),
                 original_characters=len(
-                    base.normalize_text(
-                        expanded.retrieval_result.content
-                    )
+                    base.normalize_text(expanded.retrieval_result.content)
                 ),
                 included_chunk_count=len(expanded.chunk_ids),
             )
@@ -298,23 +284,19 @@ def _evaluate_strategy(
 
         expanded_contexts.append(expanded)
 
-    expansion_latency_ms = (
-        perf_counter() - expansion_started
-    ) * 1000
+    expansion_latency_ms = (perf_counter() - expansion_started) * 1000
 
     expanded_units = _build_expanded_units(
         expanded_contexts=expanded_contexts,
         chunk_index=chunk_index,
     )
 
-    expanded_metrics = (
-        __import__(
-            "app.evaluation.context_expansion_evaluator",
-            fromlist=["calculate_context_metrics"],
-        ).calculate_context_metrics(
-            units=expanded_units,
-            evidence_targets=evidence_targets,
-        )
+    expanded_metrics = __import__(
+        "app.evaluation.context_expansion_evaluator",
+        fromlist=["calculate_context_metrics"],
+    ).calculate_context_metrics(
+        units=expanded_units,
+        evidence_targets=evidence_targets,
     )
 
     assembly_results = {}
@@ -335,9 +317,7 @@ def _evaluate_strategy(
             max_overlap_chars=MAX_OVERLAP_CHARS,
         )
 
-        assembly_latency_ms = (
-            perf_counter() - assembly_started
-        ) * 1000
+        assembly_latency_ms = (perf_counter() - assembly_started) * 1000
 
         assembly_latencies.append(assembly_latency_ms)
 
@@ -347,9 +327,7 @@ def _evaluate_strategy(
             evidence_targets=evidence_targets,
         )
 
-        content_utilization = (
-            assembled.included_content_characters / budget
-        )
+        content_utilization = assembled.included_content_characters / budget
 
         assembly_results[str(budget)] = {
             "character_budget": budget,
@@ -357,9 +335,7 @@ def _evaluate_strategy(
             "evidence": evidence_metrics,
             "context": {
                 "actual_context_characters": len(assembled.content),
-                "included_content_characters": (
-                    assembled.included_content_characters
-                ),
+                "included_content_characters": (assembled.included_content_characters),
                 "separator_and_label_characters": (
                     assembled.separator_and_label_characters
                 ),
@@ -367,21 +343,14 @@ def _evaluate_strategy(
                     content_utilization,
                     6,
                 ),
-                "total_source_characters": (
-                    assembled.total_source_characters
-                ),
-                "duplicate_chunk_count": (
-                    assembled.duplicate_chunk_count
-                ),
-                "removed_overlap_characters": (
-                    assembled.removed_overlap_characters
-                ),
+                "total_source_characters": (assembled.total_source_characters),
+                "duplicate_chunk_count": (assembled.duplicate_chunk_count),
+                "removed_overlap_characters": (assembled.removed_overlap_characters),
                 "unique_chunk_count": assembled.unique_chunk_count,
                 "included_chunk_count": assembled.included_chunk_count,
                 "truncated": assembled.truncated,
                 "truncated_source_count": sum(
-                    source.truncated
-                    for source in assembled.sources
+                    source.truncated for source in assembled.sources
                 ),
             },
         }
@@ -477,9 +446,9 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
         strategy_aggregate["expanded_context"] = {
             metric: round(
                 mean(
-                    result["strategies"][strategy][
-                        "expanded_context"
-                    ]["metrics"][metric]
+                    result["strategies"][strategy]["expanded_context"]["metrics"][
+                        metric
+                    ]
                     for result in query_results
                 ),
                 6,
@@ -494,24 +463,22 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
 
             def values(path):
                 return [
-                    result["strategies"][strategy][
-                        "assembly_by_budget"
-                    ][key][path]
+                    result["strategies"][strategy]["assembly_by_budget"][key][path]
                     for result in query_results
                 ]
 
             recalls = [
-                result["strategies"][strategy][
-                    "assembly_by_budget"
-                ][key]["evidence"]["evidence_recall"]
+                result["strategies"][strategy]["assembly_by_budget"][key]["evidence"][
+                    "evidence_recall"
+                ]
                 for result in query_results
             ]
 
             context_metrics = {
                 metric: mean(
-                    result["strategies"][strategy][
-                        "assembly_by_budget"
-                    ][key]["context"][metric]
+                    result["strategies"][strategy]["assembly_by_budget"][key][
+                        "context"
+                    ][metric]
                     for result in query_results
                 )
                 for metric in (
@@ -529,9 +496,9 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
 
             context_metrics["truncated_query_rate"] = mean(
                 float(
-                    result["strategies"][strategy][
-                        "assembly_by_budget"
-                    ][key]["context"]["truncated"]
+                    result["strategies"][strategy]["assembly_by_budget"][key][
+                        "context"
+                    ]["truncated"]
                 )
                 for result in query_results
             )
@@ -540,16 +507,15 @@ def calculate_aggregate_metrics(query_results: list[dict]) -> dict:
                 "mean_evidence_recall": round(mean(recalls), 6),
                 "mean_assembly_latency_ms": round(
                     mean(
-                        result["strategies"][strategy][
-                            "assembly_by_budget"
-                        ][key]["assembly_latency_ms"]
+                        result["strategies"][strategy]["assembly_by_budget"][key][
+                            "assembly_latency_ms"
+                        ]
                         for result in query_results
                     ),
                     3,
                 ),
                 "context": {
-                    name: round(value, 3)
-                    for name, value in context_metrics.items()
+                    name: round(value, 3) for name, value in context_metrics.items()
                 },
             }
 
@@ -588,9 +554,7 @@ def run_context_assembly_evaluation() -> dict:
 
     dataset = base.load_dataset()
 
-    document_mappings = base.load_experiment_document_ids(
-        dataset["corpus_files"]
-    )
+    document_mappings = base.load_experiment_document_ids(dataset["corpus_files"])
 
     print("\nLoading cross-encoder model...")
 
@@ -608,13 +572,11 @@ def run_context_assembly_evaluation() -> dict:
         for variant in ("character", "section_aware"):
             print(f"\nPreparing {variant} corpus...")
 
-            chunk_index, source_texts, metadata = (
-                base.load_corpus_variant_indexes(
-                    db=db,
-                    corpus_files=dataset["corpus_files"],
-                    document_ids=document_mappings[variant],
-                    variant=variant,
-                )
+            chunk_index, source_texts, metadata = base.load_corpus_variant_indexes(
+                db=db,
+                corpus_files=dataset["corpus_files"],
+                document_ids=document_mappings[variant],
+                variant=variant,
             )
 
             metadata["embedding_model"] = settings.embedding_model_name
@@ -629,8 +591,7 @@ def run_context_assembly_evaluation() -> dict:
             all_query_results[variant] = []
 
         retrieval_limit = max(
-            item["metadata"]["total_chunk_count"]
-            for item in loaded_variants.values()
+            item["metadata"]["total_chunk_count"] for item in loaded_variants.values()
         )
 
         print(f"\nCommon retrieval limit: {retrieval_limit}")
@@ -675,9 +636,7 @@ def run_context_assembly_evaluation() -> dict:
             "version": "1.0",
             "relevance_unit": "source_document_evidence_span",
             "chunk_identity_used_for_relevance": False,
-            "source_normalization": (
-                "Unicode casefolding and whitespace collapsing."
-            ),
+            "source_normalization": ("Unicode casefolding and whitespace collapsing."),
             "conditions": {
                 "expanded_context": (
                     "Retrieved chunks expanded with adjacent chunks "
@@ -691,12 +650,8 @@ def run_context_assembly_evaluation() -> dict:
             },
             "expansion_before": EXPANSION_BEFORE,
             "expansion_after": EXPANSION_AFTER,
-            "max_expanded_context_characters": (
-                base.CONTEXT_CHAR_BUDGETS[-1]
-            ),
-            "max_assembled_context_characters": (
-                MAX_ASSEMBLED_CONTEXT_CHARS
-            ),
+            "max_expanded_context_characters": (base.CONTEXT_CHAR_BUDGETS[-1]),
+            "max_assembled_context_characters": (MAX_ASSEMBLED_CONTEXT_CHARS),
             "max_overlap_characters": MAX_OVERLAP_CHARS,
             "context_character_budgets": [
                 *base.CONTEXT_CHAR_BUDGETS,
@@ -725,8 +680,7 @@ def run_context_assembly_evaluation() -> dict:
         "dataset_version": dataset["version"],
         "query_count": len(dataset["queries"]),
         "corpus_variants": {
-            variant: data["metadata"]
-            for variant, data in loaded_variants.items()
+            variant: data["metadata"] for variant, data in loaded_variants.items()
         },
         "aggregate_metrics": aggregate_metrics,
         "query_results": all_query_results,

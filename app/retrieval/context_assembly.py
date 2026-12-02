@@ -1,4 +1,3 @@
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -207,8 +206,7 @@ def assemble_expanded_contexts(
     chunk_records = _load_chunks(db, ordered_chunk_ids)
 
     total_source_characters = sum(
-        len(chunk_records[chunk_id].content)
-        for chunk_id in ordered_chunk_ids
+        len(chunk_records[chunk_id].content) for chunk_id in ordered_chunk_ids
     )
 
     parts: list[str] = []
@@ -257,10 +255,7 @@ def assemble_expanded_contexts(
         content_prefix_cost = len(content_prefix)
 
         available_content = (
-            max_context_chars
-            - used_characters
-            - header_cost
-            - content_prefix_cost
+            max_context_chars - used_characters - header_cost - content_prefix_cost
         )
 
         if available_content <= 0:
@@ -305,13 +300,9 @@ def assemble_expanded_contexts(
 
     content = "".join(parts)
 
-    separator_and_label_characters = (
-        len(content) - included_content_characters
-    )
+    separator_and_label_characters = len(content) - included_content_characters
 
-    duplicate_chunk_count = (
-        total_chunk_references - len(ordered_chunk_ids)
-    )
+    duplicate_chunk_count = total_chunk_references - len(ordered_chunk_ids)
 
     return AssembledContext(
         content=content,
@@ -323,8 +314,6 @@ def assemble_expanded_contexts(
         duplicate_chunk_count=duplicate_chunk_count,
         removed_overlap_characters=removed_overlap_characters,
         unique_chunk_count=len(ordered_chunk_ids),
-        included_chunk_count=sum(
-            source.included_characters > 0 for source in sources
-        ),
+        included_chunk_count=sum(source.included_characters > 0 for source in sources),
         truncated=truncated,
     )

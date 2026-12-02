@@ -1,4 +1,3 @@
-
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -400,9 +399,7 @@ def test_semantic_search_handles_qdrant_failure(embedding_service):
 def test_semantic_search_rejects_wrong_embedding_dimension(
     qdrant_client,
 ):
-    wrong_dimension = FakeEmbeddingService(
-        dimension=settings.embedding_dimension + 1
-    )
+    wrong_dimension = FakeEmbeddingService(dimension=settings.embedding_dimension + 1)
 
     with pytest.raises(RetrievalError, match="dimension"):
         search_similar_chunks(
@@ -412,6 +409,7 @@ def test_semantic_search_rejects_wrong_embedding_dimension(
         )
 
     assert qdrant_client.received_arguments is None
+
 
 def test_semantic_search_supports_legacy_payload_without_section_title(
     embedding_service,
@@ -433,9 +431,7 @@ def test_semantic_search_normalizes_section_title(
     embedding_service,
     qdrant_client,
 ):
-    qdrant_client.points = [
-        make_point(section_title="  2. Credit Assessment  ")
-    ]
+    qdrant_client.points = [make_point(section_title="  2. Credit Assessment  ")]
 
     results = search_similar_chunks(
         query="Find policy information",

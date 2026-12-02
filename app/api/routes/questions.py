@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.dependencies import get_rag_service
@@ -35,15 +34,11 @@ async def ask_question(
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=(
-                    "Question answering is not configured "
-                    "with a generation provider."
+                    "Question answering is not configured with a generation provider."
                 ),
             ) from exc
 
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=(
-                "The question-answering service could not "
-                "complete the request."
-            ),
+            detail=("The question-answering service could not complete the request."),
         ) from exc

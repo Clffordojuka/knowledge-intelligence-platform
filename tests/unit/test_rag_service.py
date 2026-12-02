@@ -1,4 +1,3 @@
-
 import asyncio
 from uuid import UUID
 
@@ -25,9 +24,7 @@ from app.retrieval.pipeline import (
 
 QUESTION = "What documents must a borrower provide?"
 
-EVIDENCE = (
-    "A borrower must provide a valid national identity document."
-)
+EVIDENCE = "A borrower must provide a valid national identity document."
 
 
 @pytest.fixture
@@ -48,11 +45,7 @@ def assembled_context() -> AssembledContext:
         truncated=False,
     )
 
-    content = (
-        "Document: credit_policy.txt\n"
-        "Section: Identity Verification\n"
-        f"{EVIDENCE}"
-    )
+    content = f"Document: credit_policy.txt\nSection: Identity Verification\n{EVIDENCE}"
 
     return AssembledContext(
         content=content,
@@ -190,9 +183,7 @@ def test_trims_question_before_retrieval_and_generation(
         output,
     )
 
-    response = asyncio.run(
-        service.answer(f"  {QUESTION}  ")
-    )
+    response = asyncio.run(service.answer(f"  {QUESTION}  "))
 
     assert response.question == QUESTION
     assert retrieval_runner.calls[0]["query"] == QUESTION
@@ -213,9 +204,7 @@ def test_passes_document_filters_to_retrieval(
     )
 
     document_id = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
-    document_ids = (
-        UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
-    )
+    document_ids = (UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),)
 
     asyncio.run(
         service.answer(
@@ -289,9 +278,7 @@ def test_returns_abstention_when_context_has_no_included_evidence(
         timings=retrieval_result.timings,
     )
 
-    service, _, generation_service = make_service(
-        result_without_evidence
-    )
+    service, _, generation_service = make_service(result_without_evidence)
 
     response = asyncio.run(service.answer(QUESTION))
 

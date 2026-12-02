@@ -1,4 +1,3 @@
-
 from app.generation.base import GenerationProvider
 from app.generation.schemas import GenerationOutput, GenerationRequest
 
@@ -14,9 +13,7 @@ class GenerationService:
         generate_method = getattr(provider, "generate", None)
 
         if not callable(generate_method):
-            raise ValueError(
-                "provider must implement an asynchronous generate method."
-            )
+            raise ValueError("provider must implement an asynchronous generate method.")
 
         self._provider = provider
 
@@ -27,9 +24,7 @@ class GenerationService:
         """Generate and validate an answer through the configured provider."""
 
         if not isinstance(request, GenerationRequest):
-            raise ValueError(
-                "request must be a GenerationRequest instance."
-            )
+            raise ValueError("request must be a GenerationRequest instance.")
 
         try:
             output = await self._provider.generate(request)

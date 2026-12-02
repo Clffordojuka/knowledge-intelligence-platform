@@ -1,4 +1,3 @@
-
 from collections.abc import Callable, Sequence
 from typing import Literal
 from uuid import UUID
@@ -73,9 +72,8 @@ class RAGService:
         if not callable(retrieval_runner):
             raise ValueError("retrieval_runner must be callable.")
 
-        if (
-            pipeline_config is not None
-            and not isinstance(pipeline_config, RetrievalPipelineConfig)
+        if pipeline_config is not None and not isinstance(
+            pipeline_config, RetrievalPipelineConfig
         ):
             raise ValueError(
                 "pipeline_config must be a RetrievalPipelineConfig instance."
@@ -109,26 +107,19 @@ class RAGService:
         assembled_context = retrieval_result.assembled_context
 
         if not retrieval_result.retrieved_chunks:
-            return self._insufficient_evidence_response(
-                normalized_question
-            )
+            return self._insufficient_evidence_response(normalized_question)
 
         if not any(
-            source.included_characters > 0
-            for source in assembled_context.sources
+            source.included_characters > 0 for source in assembled_context.sources
         ):
-            return self._insufficient_evidence_response(
-                normalized_question
-            )
+            return self._insufficient_evidence_response(normalized_question)
 
         citation_bundle = self._build_citations(
             normalized_question,
             assembled_context,
         )
 
-        generation_output = await self._generate(
-            citation_bundle.request
-        )
+        generation_output = await self._generate(citation_bundle.request)
 
         validated_citations = self._validate_citations(
             generation_output,

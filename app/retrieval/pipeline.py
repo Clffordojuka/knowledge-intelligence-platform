@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Literal
@@ -70,8 +69,7 @@ class RetrievalPipelineConfig:
 
             if self.candidate_limit < self.retrieval_limit:
                 raise ValueError(
-                    "candidate_limit must be greater than or equal "
-                    "to retrieval_limit."
+                    "candidate_limit must be greater than or equal to retrieval_limit."
                 )
 
         if not isinstance(self.rerank, bool):

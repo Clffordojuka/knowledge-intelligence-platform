@@ -1,4 +1,3 @@
-
 import pytest
 
 from app.ingestion.chunking.chunker import (
@@ -14,8 +13,7 @@ from app.ingestion.extractors.base import (
 def make_extraction(*pages: tuple[int, str]) -> ExtractionResult:
     return ExtractionResult(
         pages=tuple(
-            ExtractedPage(page_number=number, text=text)
-            for number, text in pages
+            ExtractedPage(page_number=number, text=text) for number, text in pages
         ),
         source_format="txt",
     )
@@ -94,9 +92,7 @@ def test_chunk_indices_are_sequential():
         ChunkingConfig(chunk_size=100, chunk_overlap=20),
     )
 
-    assert [chunk.chunk_index for chunk in chunks] == list(
-        range(len(chunks))
-    )
+    assert [chunk.chunk_index for chunk in chunks] == list(range(len(chunks)))
 
 
 def test_chunks_preserve_source_page_provenance():
@@ -128,10 +124,7 @@ def test_large_document_chunks_retain_page_ranges():
     )
 
     assert len(chunks) > 1
-    assert all(
-        1 <= chunk.page_start <= chunk.page_end <= 3
-        for chunk in chunks
-    )
+    assert all(1 <= chunk.page_start <= chunk.page_end <= 3 for chunk in chunks)
 
     assert any(chunk.page_start == 1 for chunk in chunks)
     assert any(chunk.page_end == 3 for chunk in chunks)
@@ -147,10 +140,7 @@ def test_chunk_offsets_match_normalized_document_text():
     normalized_text = "First paragraph.\n\nSecond paragraph."
 
     for chunk in chunks:
-        assert (
-            normalized_text[chunk.char_start:chunk.char_end]
-            == chunk.content
-        )
+        assert normalized_text[chunk.char_start : chunk.char_end] == chunk.content
 
 
 def test_overlapping_chunks_retain_shared_context():
@@ -269,16 +259,13 @@ def test_section_boundaries_do_not_create_cross_section_overlap():
 
 def test_oversized_section_is_split_with_overlap():
     long_section = (
-        "Detailed repayment capacity requirements must be reviewed "
-        "before approval. "
+        "Detailed repayment capacity requirements must be reviewed before approval. "
     ) * 25
 
     extraction = make_extraction(
         (
             1,
-            "CREDIT POLICY\n\n"
-            "1. Repayment Capacity\n"
-            f"{long_section}",
+            f"CREDIT POLICY\n\n1. Repayment Capacity\n{long_section}",
         )
     )
 
@@ -317,7 +304,7 @@ def test_section_aware_chunk_offsets_match_source_text():
     )
 
     for chunk in chunks:
-        assert text[chunk.char_start:chunk.char_end] == chunk.content
+        assert text[chunk.char_start : chunk.char_end] == chunk.content
 
 
 def test_section_aware_chunk_indices_are_sequential():
@@ -328,9 +315,7 @@ def test_section_aware_chunk_indices_are_sequential():
         ChunkingConfig(strategy="section_aware"),
     )
 
-    assert [chunk.chunk_index for chunk in chunks] == list(
-        range(len(chunks))
-    )
+    assert [chunk.chunk_index for chunk in chunks] == list(range(len(chunks)))
 
 
 def test_section_aware_preserves_page_provenance():
@@ -343,8 +328,7 @@ def test_section_aware_preserves_page_provenance():
         ),
         (
             2,
-            "2. Repayment Capacity\n"
-            "Credit officers must assess disposable income.",
+            "2. Repayment Capacity\nCredit officers must assess disposable income.",
         ),
     )
 
@@ -366,8 +350,7 @@ def test_section_aware_falls_back_without_numbered_headings():
     extraction = make_extraction(
         (
             1,
-            "Credit policy introduction. "
-            "Borrower eligibility must be assessed. " * 20,
+            "Credit policy introduction. Borrower eligibility must be assessed. " * 20,
         )
     )
 
@@ -420,16 +403,13 @@ def test_section_aware_chunks_capture_section_titles():
 
 def test_oversized_section_propagates_title_to_continuation_chunks():
     long_section = (
-        "Detailed repayment capacity requirements must be reviewed "
-        "before approval. "
+        "Detailed repayment capacity requirements must be reviewed before approval. "
     ) * 25
 
     extraction = make_extraction(
         (
             1,
-            "CREDIT POLICY\n\n"
-            "1. Repayment Capacity\n"
-            f"{long_section}",
+            f"CREDIT POLICY\n\n1. Repayment Capacity\n{long_section}",
         )
     )
 
@@ -444,10 +424,7 @@ def test_oversized_section_propagates_title_to_continuation_chunks():
 
     assert len(chunks) > 1
 
-    assert all(
-        chunk.section_title == "1. Repayment Capacity"
-        for chunk in chunks
-    )
+    assert all(chunk.section_title == "1. Repayment Capacity" for chunk in chunks)
 
 
 def test_character_strategy_does_not_assign_section_titles():
@@ -466,8 +443,7 @@ def test_section_aware_fallback_does_not_assign_section_titles():
     extraction = make_extraction(
         (
             1,
-            "Credit policy introduction. "
-            "Borrower eligibility must be assessed. " * 20,
+            "Credit policy introduction. Borrower eligibility must be assessed. " * 20,
         )
     )
 

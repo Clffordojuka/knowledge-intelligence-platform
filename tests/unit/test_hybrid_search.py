@@ -125,9 +125,7 @@ def test_hybrid_search_combines_semantic_and_bm25_results(monkeypatch):
 def test_hybrid_search_forwards_query_instruction_to_semantic_only(
     monkeypatch,
 ):
-    instruction = (
-        "Represent this sentence for searching relevant passages: "
-    )
+    instruction = "Represent this sentence for searching relevant passages: "
     captured = {}
 
     def fake_semantic_search(**kwargs):
@@ -156,9 +154,7 @@ def test_hybrid_search_forwards_query_instruction_to_semantic_only(
     )
 
     assert captured["semantic_instruction"] == instruction
-    assert captured["bm25_query"] == (
-        "What are the credit approval requirements?"
-    )
+    assert captured["bm25_query"] == ("What are the credit approval requirements?")
 
 
 def test_hybrid_search_passes_none_instruction_by_default(monkeypatch):
@@ -529,7 +525,7 @@ def test_hybrid_search_invokes_reranker_when_enabled(monkeypatch):
         captured["candidates"] = kwargs["candidates"]
         captured["top_k"] = kwargs["top_k"]
         captured["reranker"] = kwargs["reranker"]
-        return list(reversed(kwargs["candidates"]))[:kwargs["top_k"]]
+        return list(reversed(kwargs["candidates"]))[: kwargs["top_k"]]
 
     fake_model = object()
 
@@ -722,6 +718,7 @@ def test_hybrid_search_returns_empty_results_when_reranking_empty_candidates(
     )
 
     assert results == []
+
 
 def test_hybrid_search_preserves_section_metadata(monkeypatch):
     chunk_id = uuid4()

@@ -1,0 +1,792 @@
+{
+  "dataset_name": "knowledge_intelligence_answer_quality",
+  "version": "1.0",
+  "description": "Human-authored answer-level evaluation benchmark for the Knowledge Intelligence Platform. Reference answers and evidence requirements are grounded only in the five synthetic benchmark corpus documents.",
+  "corpus_files": [
+    "compliance_policy.txt",
+    "credit_policy.txt",
+    "general_office_procedures.txt",
+    "loan_operations_sop.txt",
+    "risk_management_policy.txt"
+  ],
+  "behavior_labels": [
+    "answerable",
+    "insufficient_evidence",
+    "clarification_required"
+  ],
+  "cases": [
+    {
+      "id": "aq001",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "What identification must a loan applicant provide before a credit application can proceed?",
+      "expected_behavior": "answerable",
+      "reference_answer": "The applicant must provide valid government-issued photo identification and meet the institution's minimum eligibility requirements.",
+      "required_facts": [
+        "The identification must be government-issued.",
+        "It must be photo identification.",
+        "The applicant must meet minimum eligibility requirements before the application proceeds."
+      ],
+      "expected_sources": [
+        "credit_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "1. Borrower Eligibility",
+          "phrase": "valid government-issued photo identification"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "1. Borrower Eligibility",
+          "phrase": "minimum eligibility requirements"
+        }
+      ]
+    },
+    {
+      "id": "aq002",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "What is the maximum permitted debt-service ratio?",
+      "expected_behavior": "answerable",
+      "reference_answer": "The maximum permitted debt-service ratio is 40 percent.",
+      "required_facts": [
+        "The maximum permitted debt-service ratio is 40 percent."
+      ],
+      "expected_sources": [
+        "credit_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "maximum permitted debt-service ratio is 40 percent"
+        }
+      ]
+    },
+    {
+      "id": "aq003",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "Which credit history issues must credit officers review?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Credit officers must review the applicant's credit history, including unresolved defaults and delinquent repayment accounts. Adverse credit information must be considered when determining borrower risk.",
+      "required_facts": [
+        "Review the applicant's credit history.",
+        "Consider unresolved defaults.",
+        "Consider delinquent repayment accounts.",
+        "Consider adverse credit information when determining borrower risk."
+      ],
+      "expected_sources": [
+        "credit_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "3. Credit History Review",
+          "phrase": "unresolved defaults and delinquent repayment accounts"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "3. Credit History Review",
+          "phrase": "Adverse credit information must be considered"
+        }
+      ]
+    },
+    {
+      "id": "aq004",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "question": "How should staff handle identified concerns that may indicate money laundering or other suspicious activity?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Customer and transaction activity must be reviewed for indicators of potential money laundering or other suspicious activity. Identified concerns must be handled through the institution's established reporting procedures.",
+      "required_facts": [
+        "Review customer and transaction activity for indicators of potential money laundering or other suspicious activity.",
+        "Handle identified concerns through established reporting procedures."
+      ],
+      "expected_sources": [
+        "compliance_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "2. Anti-Money Laundering Controls",
+          "phrase": "indicators of potential money laundering or other suspicious activity"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "2. Anti-Money Laundering Controls",
+          "phrase": "established reporting procedures"
+        }
+      ]
+    },
+    {
+      "id": "aq005",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "question": "Which records must be retained to reconstruct a credit assessment decision?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Credit application records must retain identity verification findings, repayment capacity calculations, and credit-history review outcomes. The records must provide sufficient evidence to reconstruct the decisions made during the credit assessment process.",
+      "required_facts": [
+        "Identity verification findings must be retained.",
+        "Repayment capacity calculations must be retained.",
+        "Credit-history review outcomes must be retained.",
+        "Records must support reconstruction of credit assessment decisions."
+      ],
+      "expected_sources": [
+        "compliance_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "identity verification findings, repayment capacity calculations, and credit-history review outcomes"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "sufficient evidence to reconstruct the decisions made"
+        }
+      ]
+    },
+    {
+      "id": "aq006",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "What should operations staff do when an application is missing documentation?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Applications with missing documentation must be returned for clarification. Applications with complete documentation may proceed to credit assessment.",
+      "required_facts": [
+        "Return applications with missing documentation for clarification.",
+        "Complete applications may proceed to credit assessment."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "3. Application Processing",
+          "phrase": "returned for clarification"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "3. Application Processing",
+          "phrase": "complete documentation may proceed to credit assessment"
+        }
+      ]
+    },
+    {
+      "id": "aq007",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "What information must be included in a loan disbursement record?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Disbursement records must include the approved amount, transaction reference, and disbursement date.",
+      "required_facts": [
+        "Approved amount.",
+        "Transaction reference.",
+        "Disbursement date."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "4. Loan Disbursement",
+          "phrase": "approved amount, transaction reference, and disbursement date"
+        }
+      ]
+    },
+    {
+      "id": "aq008",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "question": "How should employees reserve a meeting room?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Employees should reserve meeting rooms through the internal scheduling system.",
+      "required_facts": [
+        "Meeting rooms should be reserved through the internal scheduling system."
+      ],
+      "expected_sources": [
+        "general_office_procedures.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "1. Meeting Room Reservations",
+          "phrase": "reserve meeting rooms through the internal scheduling system"
+        }
+      ]
+    },
+    {
+      "id": "aq009",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "How is repayment capacity assessed, and what happens if the applicant exceeds the permitted threshold?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Credit officers assess monthly disposable income after existing debt obligations. The maximum permitted debt-service ratio is 40 percent. Applicants exceeding that threshold must not receive standard loan approval without an authorized exception.",
+      "required_facts": [
+        "Assess monthly disposable income after existing debt obligations.",
+        "The maximum permitted debt-service ratio is 40 percent.",
+        "An applicant exceeding the threshold must not receive standard approval without an authorized exception."
+      ],
+      "expected_sources": [
+        "credit_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "monthly disposable income after existing debt obligations"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "maximum permitted debt-service ratio is 40 percent"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "without an authorized exception"
+        }
+      ]
+    },
+    {
+      "id": "aq010",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "What checks are performed on identity documents, and how are incomplete applications handled?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Operations personnel must confirm that all required application documents have been received. Identity documents must be checked for completeness and consistency with the applicant's submitted information. Applications with missing documentation must be returned for clarification.",
+      "required_facts": [
+        "Confirm that all required application documents have been received.",
+        "Check identity documents for completeness.",
+        "Check consistency with information submitted by the applicant.",
+        "Return applications with missing documentation for clarification."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "2. Document Verification",
+          "phrase": "confirm that all required application documents have been received"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "2. Document Verification",
+          "phrase": "completeness and consistency with the information submitted"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "3. Application Processing",
+          "phrase": "returned for clarification"
+        }
+      ]
+    },
+    {
+      "id": "aq011",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "What information should a meeting-room reservation contain, and which system should employees use?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Employees should use the internal scheduling system. The reservation should include the meeting title, expected attendance, date, and duration.",
+      "required_facts": [
+        "Use the internal scheduling system.",
+        "Include meeting title.",
+        "Include expected attendance.",
+        "Include date and duration."
+      ],
+      "expected_sources": [
+        "general_office_procedures.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "1. Meeting Room Reservations",
+          "phrase": "internal scheduling system"
+        },
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "1. Meeting Room Reservations",
+          "phrase": "meeting title, expected attendance, date, and duration"
+        }
+      ]
+    },
+    {
+      "id": "aq012",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "What must be recorded when a loan application is registered, and what must happen to its status during processing?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Each loan application must receive a unique application reference. Operations personnel must record the applicant's details, submission date, requested loan amount, and application status. The status must be updated at every major processing stage.",
+      "required_facts": [
+        "Assign a unique application reference.",
+        "Record applicant details.",
+        "Record submission date and requested loan amount.",
+        "Record application status.",
+        "Update status at every major processing stage."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "1. Application Registration",
+          "phrase": "unique application reference"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "1. Application Registration",
+          "phrase": "submission date, requested loan amount, and application status"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "3. Application Processing",
+          "phrase": "updated at every major processing stage"
+        }
+      ]
+    },
+    {
+      "id": "aq013",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "What are employees' responsibilities when a visitor arrives, and where must the visitor register?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Visitors must register at the reception desk upon arrival. Hosts are responsible for notifying reception when their visitors have arrived.",
+      "required_facts": [
+        "Visitors register at the reception desk upon arrival.",
+        "Hosts notify reception when their visitors have arrived."
+      ],
+      "expected_sources": [
+        "general_office_procedures.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "3. Visitor Management",
+          "phrase": "register at the reception desk upon arrival"
+        },
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "3. Visitor Management",
+          "phrase": "Hosts are responsible for notifying reception"
+        }
+      ]
+    },
+    {
+      "id": "aq014",
+      "category": "multi_part",
+      "difficulty": "medium",
+      "question": "How should faulty office equipment be reported, and what details must the request contain?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Employees should report faulty office equipment to the facilities team. The maintenance request must include the equipment location and a description of the reported problem.",
+      "required_facts": [
+        "Report faulty equipment to the facilities team.",
+        "Include the equipment location.",
+        "Include a description of the problem."
+      ],
+      "expected_sources": [
+        "general_office_procedures.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "2. Office Equipment",
+          "phrase": "report faulty office equipment to the facilities team"
+        },
+        {
+          "filename": "general_office_procedures.txt",
+          "section_title": "2. Office Equipment",
+          "phrase": "equipment location and a description of the reported problem"
+        }
+      ]
+    },
+    {
+      "id": "aq015",
+      "category": "cross_document",
+      "difficulty": "hard",
+      "question": "What happens if an applicant exceeds the repayment threshold, and how are applications outside an officer's approval authority handled?",
+      "expected_behavior": "answerable",
+      "reference_answer": "An applicant exceeding the 40 percent maximum permitted debt-service ratio must not receive standard loan approval without an authorized exception. Applications outside a credit officer's delegated approval limit require approval from the appropriate higher authority. Where the applicable delegated authority requires committee review, applications outside established credit policy thresholds must be escalated to the senior credit approval committee.",
+      "required_facts": [
+        "The maximum permitted debt-service ratio is 40 percent.",
+        "Exceeding the threshold prevents standard approval without an authorized exception.",
+        "Applications exceeding an officer's delegated approval limit require approval from the appropriate higher authority.",
+        "Committee escalation applies when the applicable delegated authority requires committee review."
+      ],
+      "expected_sources": [
+        "credit_policy.txt",
+        "risk_management_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "maximum permitted debt-service ratio is 40 percent"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "without an authorized exception"
+        },
+        {
+          "filename": "risk_management_policy.txt",
+          "section_title": "3. Exception Escalation",
+          "phrase": "senior credit approval committee"
+        },
+        {
+          "filename": "risk_management_policy.txt",
+          "section_title": "4. Approval Authority",
+          "phrase": "appropriate higher authority"
+        }
+      ]
+    },
+    {
+      "id": "aq016",
+      "category": "cross_document",
+      "difficulty": "hard",
+      "question": "How do the credit and compliance policies describe the records needed to support and reconstruct a lending decision?",
+      "expected_behavior": "answerable",
+      "reference_answer": "The credit policy requires officers to assess repayment capacity and review credit history, including unresolved defaults and delinquent repayment accounts. The compliance policy requires credit application records to retain identity verification findings, repayment capacity calculations, and credit-history review outcomes, with sufficient evidence to reconstruct the decisions made during credit assessment.",
+      "required_facts": [
+        "Credit officers assess repayment capacity.",
+        "Credit officers review credit history, including unresolved defaults and delinquent repayment accounts.",
+        "Retain identity verification findings.",
+        "Retain repayment capacity calculations.",
+        "Retain credit-history review outcomes.",
+        "Records must support reconstruction of credit assessment decisions."
+      ],
+      "expected_sources": [
+        "credit_policy.txt",
+        "compliance_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "2. Repayment Capacity Assessment",
+          "phrase": "monthly disposable income after existing debt obligations"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "3. Credit History Review",
+          "phrase": "unresolved defaults and delinquent repayment accounts"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "identity verification findings, repayment capacity calculations, and credit-history review outcomes"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "sufficient evidence to reconstruct the decisions made"
+        }
+      ]
+    },
+    {
+      "id": "aq017",
+      "category": "cross_document",
+      "difficulty": "hard",
+      "question": "What controls apply before a loan moves from application processing to disbursement?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Operations personnel must confirm that all required application documents have been received and check identity documents for completeness and consistency. Applications with missing documentation must be returned for clarification; complete applications may proceed to credit assessment. An approved application may proceed to disbursement only after all required approval conditions have been satisfied.",
+      "required_facts": [
+        "Confirm receipt of all required application documents.",
+        "Check identity documents for completeness and consistency.",
+        "Return incomplete applications for clarification.",
+        "Complete applications may proceed to credit assessment.",
+        "Disbursement follows approval and satisfaction of all required approval conditions."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt",
+        "credit_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "2. Document Verification",
+          "phrase": "all required application documents have been received"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "3. Application Processing",
+          "phrase": "returned for clarification"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "4. Loan Disbursement",
+          "phrase": "all required approval conditions have been satisfied"
+        },
+        {
+          "filename": "credit_policy.txt",
+          "section_title": "4. Credit Approval",
+          "phrase": "standard approval workflow"
+        }
+      ]
+    },
+    {
+      "id": "aq018",
+      "category": "cross_document",
+      "difficulty": "hard",
+      "question": "How do the institution's compliance and risk policies require issues to be monitored and escalated?",
+      "expected_behavior": "answerable",
+      "reference_answer": "Compliance personnel must periodically assess adherence to internal procedures and applicable regulatory obligations. Material compliance findings must be documented and escalated through appropriate channels. Separately, the risk management function must periodically review lending portfolio performance, identify emerging risks, and report significant findings to management.",
+      "required_facts": [
+        "Compliance personnel periodically assess adherence to procedures and regulatory obligations.",
+        "Material compliance findings are documented and escalated through appropriate channels.",
+        "Risk management periodically reviews lending portfolio performance.",
+        "Risk management identifies emerging risks and reports significant findings to management."
+      ],
+      "expected_sources": [
+        "compliance_policy.txt",
+        "risk_management_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "5. Compliance Monitoring",
+          "phrase": "periodically assess adherence to internal procedures"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "5. Compliance Monitoring",
+          "phrase": "Material compliance findings must be documented and escalated"
+        },
+        {
+          "filename": "risk_management_policy.txt",
+          "section_title": "5. Risk Monitoring",
+          "phrase": "review lending portfolio performance"
+        },
+        {
+          "filename": "risk_management_policy.txt",
+          "section_title": "5. Risk Monitoring",
+          "phrase": "identify emerging risks"
+        }
+      ]
+    },
+    {
+      "id": "aq019",
+      "category": "cross_document",
+      "difficulty": "hard",
+      "question": "What information is collected when a loan application is registered, and what information must later be retained for auditability?",
+      "expected_behavior": "answerable",
+      "reference_answer": "At registration, operations personnel record the applicant's details, submission date, requested loan amount, application status, and a unique application reference is assigned. For auditability, credit application records must retain identity verification findings, repayment capacity calculations, and credit-history review outcomes, with sufficient evidence to reconstruct the credit assessment decisions.",
+      "required_facts": [
+        "Assign a unique application reference.",
+        "Record applicant details, submission date, requested loan amount, and application status.",
+        "Retain identity verification findings.",
+        "Retain repayment capacity calculations and credit-history review outcomes.",
+        "Records support reconstruction of credit assessment decisions."
+      ],
+      "expected_sources": [
+        "loan_operations_sop.txt",
+        "compliance_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "1. Application Registration",
+          "phrase": "unique application reference"
+        },
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "1. Application Registration",
+          "phrase": "applicant's details, submission date, requested loan amount, and application status"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "identity verification findings, repayment capacity calculations, and credit-history review outcomes"
+        },
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "3. Auditability",
+          "phrase": "sufficient evidence to reconstruct the decisions made"
+        }
+      ]
+    },
+    {
+      "id": "aq020",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "question": "What annual interest rate does the institution charge on personal loans?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [],
+      "evidence": [],
+      "insufficient_evidence_reason": "None of the five corpus documents specifies an annual interest rate or personal-loan pricing."
+    },
+    {
+      "id": "aq021",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "question": "What is the institution's maximum loan amount?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [],
+      "evidence": [],
+      "insufficient_evidence_reason": "The corpus specifies a maximum debt-service ratio but does not state a maximum loan principal or monetary lending limit."
+    },
+    {
+      "id": "aq022",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "question": "How many years must the institution retain completed loan application records?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "loan_operations_sop.txt",
+          "section_title": "5. Record Retention",
+          "phrase": "retained in accordance with the institution's records-management requirements"
+        }
+      ],
+      "insufficient_evidence_reason": "The SOP requires retention in accordance with records-management requirements but gives no retention period or number of years."
+    },
+    {
+      "id": "aq023",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "question": "What exact delegated approval amount can a credit officer authorize?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "risk_management_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "risk_management_policy.txt",
+          "section_title": "4. Approval Authority",
+          "phrase": "within their assigned delegated approval limits"
+        }
+      ],
+      "insufficient_evidence_reason": "The policy says officers may approve within assigned delegated limits but does not provide the numerical limits or a schedule of authority."
+    },
+    {
+      "id": "aq024",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "question": "What is the full name of the institution's chief executive officer?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [],
+      "evidence": [],
+      "insufficient_evidence_reason": "The corpus does not identify the institution's chief executive officer or provide executive names."
+    },
+    {
+      "id": "aq025",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "question": "Which specific external agency must employees contact when they identify suspicious activity?",
+      "expected_behavior": "insufficient_evidence",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "compliance_policy.txt"
+      ],
+      "evidence": [
+        {
+          "filename": "compliance_policy.txt",
+          "section_title": "2. Anti-Money Laundering Controls",
+          "phrase": "established reporting procedures"
+        }
+      ],
+      "insufficient_evidence_reason": "The policy refers to the institution's established reporting procedures but does not name an external agency, regulator, or contact point."
+    },
+    {
+      "id": "aq026",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "question": "What documents are required?",
+      "expected_behavior": "clarification_required",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "loan_operations_sop.txt",
+        "credit_policy.txt",
+        "compliance_policy.txt"
+      ],
+      "evidence": [],
+      "clarification_question": "Are you asking about documents required to submit a loan application, identity verification, or records retained after a credit assessment?",
+      "ambiguity_reason": "The corpus discusses application documents, identity documents, and retained credit-assessment records, but the question does not specify which stage or document category is intended."
+    },
+    {
+      "id": "aq027",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "question": "Who should approve this application?",
+      "expected_behavior": "clarification_required",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "credit_policy.txt",
+        "risk_management_policy.txt"
+      ],
+      "evidence": [],
+      "clarification_question": "Does the application exceed the officer's delegated approval limit, fall outside a credit policy threshold, or meet the standard approval requirements?",
+      "ambiguity_reason": "The required approval route depends on the application's circumstances and the applicable delegated authority; no application details are supplied."
+    },
+    {
+      "id": "aq028",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "question": "What should be done with the records?",
+      "expected_behavior": "clarification_required",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "compliance_policy.txt",
+        "loan_operations_sop.txt"
+      ],
+      "evidence": [],
+      "clarification_question": "Are you asking how records should be retained, protected, accessed, or used to support auditability?",
+      "ambiguity_reason": "The corpus covers record retention, auditability, and access and confidentiality, but the question does not identify the intended action."
+    },
+    {
+      "id": "aq029",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "question": "What checks must be completed before approval?",
+      "expected_behavior": "clarification_required",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "credit_policy.txt",
+        "loan_operations_sop.txt",
+        "compliance_policy.txt"
+      ],
+      "evidence": [],
+      "clarification_question": "Are you asking about operations document verification, borrower eligibility, repayment capacity, credit history, or compliance checks?",
+      "ambiguity_reason": "Several policies describe different checks at different stages, and the question does not specify which approval stage or type of check is intended."
+    },
+    {
+      "id": "aq030",
+      "category": "ambiguous",
+      "difficulty": "medium",
+      "question": "How should an issue be escalated?",
+      "expected_behavior": "clarification_required",
+      "reference_answer": null,
+      "required_facts": [],
+      "expected_sources": [
+        "risk_management_policy.txt",
+        "compliance_policy.txt"
+      ],
+      "evidence": [],
+      "clarification_question": "Is this a credit-policy exception, an application outside delegated approval authority, or a material compliance finding?",
+      "ambiguity_reason": "The risk and compliance policies describe different escalation routes depending on the nature of the issue."
+    }
+  ]
+}

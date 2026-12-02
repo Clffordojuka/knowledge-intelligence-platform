@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 from uuid import UUID
@@ -9,12 +8,7 @@ from app.database.models import Chunk, Document
 from app.database.session import SessionLocal
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "evaluation"
-    / "section_aware_corpus_chunks.json"
-)
+OUTPUT_PATH = PROJECT_ROOT / "data" / "evaluation" / "section_aware_corpus_chunks.json"
 
 EXPERIMENTAL_DOCUMENTS = {
     "credit_policy.txt": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
@@ -27,8 +21,7 @@ EXPERIMENTAL_DOCUMENTS = {
 
 def export_section_aware_chunks() -> dict:
     document_ids = {
-        UUID(document_id)
-        for document_id in EXPERIMENTAL_DOCUMENTS.values()
+        UUID(document_id) for document_id in EXPERIMENTAL_DOCUMENTS.values()
     }
 
     db = SessionLocal()
@@ -38,10 +31,7 @@ def export_section_aware_chunks() -> dict:
             select(Document).where(Document.id.in_(document_ids))
         ).all()
 
-        documents_by_id = {
-            document.id: document
-            for document in documents
-        }
+        documents_by_id = {document.id: document for document in documents}
 
         missing_ids = document_ids - set(documents_by_id)
 
@@ -58,14 +48,13 @@ def export_section_aware_chunks() -> dict:
 
             if document.filename != expected_filename:
                 raise RuntimeError(
-                   f"Document filename mismatch for {document_id}: "
-                   f"expected {expected_filename!r}, got {document.filename!r}"
+                    f"Document filename mismatch for {document_id}: "
+                    f"expected {expected_filename!r}, got {document.filename!r}"
                 )
 
             if document.status != "completed":
                 raise RuntimeError(
-                    f"{filename} has status {document.status!r}, "
-                    "expected 'completed'."
+                    f"{filename} has status {document.status!r}, expected 'completed'."
                 )
 
             if document.indexing_status != "completed":
@@ -80,10 +69,7 @@ def export_section_aware_chunks() -> dict:
             .order_by(Chunk.document_id, Chunk.chunk_index)
         ).all()
 
-        chunks_by_document = {
-            document_id: []
-            for document_id in document_ids
-        }
+        chunks_by_document = {document_id: [] for document_id in document_ids}
 
         for chunk in chunks:
             chunks_by_document[chunk.document_id].append(
@@ -100,9 +86,7 @@ def export_section_aware_chunks() -> dict:
 
         exported_documents = []
 
-        for filename, document_id in sorted(
-            EXPERIMENTAL_DOCUMENTS.items()
-        ):
+        for filename, document_id in sorted(EXPERIMENTAL_DOCUMENTS.items()):
             document = documents_by_id[UUID(document_id)]
             document_chunks = chunks_by_document[document.id]
 
@@ -119,10 +103,7 @@ def export_section_aware_chunks() -> dict:
                 }
             )
 
-        total_chunks = sum(
-            document["chunk_count"]
-            for document in exported_documents
-        )
+        total_chunks = sum(document["chunk_count"] for document in exported_documents)
 
         if total_chunks != 24:
             raise RuntimeError(
@@ -162,10 +143,7 @@ def main() -> None:
     print(f"Output: {OUTPUT_PATH}")
 
     for document in export_data["documents"]:
-        print(
-            f"  {document['filename']}: "
-            f"{document['chunk_count']} chunks"
-        )
+        print(f"  {document['filename']}: {document['chunk_count']} chunks")
 
 
 if __name__ == "__main__":
