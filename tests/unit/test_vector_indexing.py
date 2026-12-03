@@ -1,3 +1,4 @@
+
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -30,6 +31,7 @@ def chunks(document):
             id=uuid4(),
             document_id=document.id,
             chunk_index=0,
+            section_title="1. Identity Verification",
             content="Credit applications require identity verification.",
             page_start=1,
             page_end=1,
@@ -38,6 +40,7 @@ def chunks(document):
             id=uuid4(),
             document_id=document.id,
             chunk_index=1,
+            section_title=None,
             content="Applicants must satisfy the minimum income criteria.",
             page_start=1,
             page_end=2,
@@ -63,7 +66,9 @@ def embedding_service(chunks):
     return SimpleNamespace(
         vector_dimension=settings.embedding_dimension,
         embed_texts=MagicMock(
-            return_value=[[0.1] * settings.embedding_dimension for _ in chunks]
+            return_value=[
+                [0.1] * settings.embedding_dimension for _ in chunks
+            ]
         ),
     )
 
@@ -107,7 +112,14 @@ def test_index_document_success(
     assert document.indexing_status == "completed"
 
     embedding_service.embed_texts.assert_called_once_with(
-        [f"Document: {document.filename}\n\n{chunk.content}" for chunk in chunks]
+        [
+            (
+                f"Document: {document.filename}\n\n"
+                f"Section: {chunks[0].section_title}\n\n"
+                f"{chunks[0].content}"
+            ),
+            f"Document: {document.filename}\n\n{chunks[1].content}",
+        ]
     )
 
     setup_indexing.assert_called_once_with(qdrant_client)
@@ -126,6 +138,11 @@ def test_index_document_success(
 
     assert points[0].payload["document_id"] == str(document.id)
     assert points[0].payload["content"] == chunks[0].content
+    assert points[0].payload["section_title"] == "1. Identity Verification"
+
+    assert points[1].payload["document_id"] == str(document.id)
+    assert points[1].payload["content"] == chunks[1].content
+    assert points[1].payload["section_title"] is None
 
     assert db.commit.call_count == 2
 
@@ -242,7 +259,9 @@ def test_index_document_rejects_embedding_count_mismatch(
     embedding_service,
     setup_indexing,
 ):
-    embedding_service.embed_texts.return_value = [[0.1] * settings.embedding_dimension]
+    embedding_service.embed_texts.return_value = [
+        [0.1] * settings.embedding_dimension
+    ]
 
     with pytest.raises(IndexingError, match="Embedding count"):
         index_document(db, document.id, qdrant_client)

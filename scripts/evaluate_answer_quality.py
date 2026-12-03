@@ -1,6 +1,8 @@
+
 import argparse
 
 from app.evaluation.answer_quality_evaluator import (
+    CHUNKING_STRATEGIES,
     AnswerQualityEvaluationError,
     run_answer_quality_evaluation,
 )
@@ -20,6 +22,16 @@ def parse_arguments() -> argparse.Namespace:
         "--run-live",
         action="store_true",
         help="Send live requests to the configured generation provider.",
+    )
+
+    parser.add_argument(
+        "--chunking-strategy",
+        choices=CHUNKING_STRATEGIES,
+        default="original",
+        help=(
+            "Select the indexed document collection: original character "
+            "chunks or existing section-aware experimental copies."
+        ),
     )
 
     parser.add_argument(
@@ -61,6 +73,7 @@ def main() -> None:
         "dry_run": not args.run_live,
         "limit": args.limit,
         "case_ids": case_ids,
+        "chunking_strategy": args.chunking_strategy,
     }
 
     if args.output:

@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.schemas.documents import DocumentResponse
 from app.database.dependencies import get_db
 from app.database.models import Document
+from app.ingestion.chunking.chunker import ChunkingConfig
 from app.ingestion.extractors.base import DocumentExtractionError
 from app.ingestion.services.document_service import (
     DuplicateDocumentError,
@@ -74,6 +76,7 @@ async def upload_document(
         chunks = process_document(
             db=db,
             document_id=document.id,
+            chunking_config=ChunkingConfig(strategy="section_aware"),
         )
 
     except (DocumentExtractionError, DocumentProcessingError) as exc:

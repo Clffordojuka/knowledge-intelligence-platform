@@ -8,9 +8,9 @@ from time import perf_counter
 from uuid import UUID
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.database.models import Document
+from app.database.models import Chunk, Document
 from app.database.session import SessionLocal
 from app.evaluation.answer_quality_dataset import (
     AnswerQualityCase,
@@ -25,6 +25,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVALUATION_DIR = PROJECT_ROOT / "data" / "evaluation"
 
 RESULTS_PATH = EVALUATION_DIR / "answer_quality_results_v1.json"
+SECTION_AWARE_RESULTS_PATH = (
+    EVALUATION_DIR / "answer_quality_results_section_aware_v1.json"
+)
+
+CHUNKING_STRATEGIES = ("original", "section_aware")
+SECTION_AWARE_FILENAME_PREFIX = "section_aware__"
 
 ANSWER_QUALITY_METRIC_NAMES = (
     "required_fact_coverage",
@@ -85,48 +91,128 @@ def select_cases(
     return selected_cases
 
 
+def build_source_filename_mapping(
+    dataset: AnswerQualityDataset,
+    *,
+    chunking_strategy: str = "original",
+) -> dict[str, str]:
+    """
+    Map actual indexed filenames to logical benchmark filenames.
+
+    The mapping is used only for evaluation scoring. It never changes the
+    filenames returned by the API or displayed in the evaluation report.
+    """
+
+    if chunking_strategy not in CHUNKING_STRATEGIES:
+        raise AnswerQualityEvaluationError(
+            "chunking_strategy must be 'original' or 'section_aware'."
+        )
+
+    if chunking_strategy == "original":
+        return {
+            filename: filename
+            for filename in dataset.corpus_files
+        }
+
+    return {
+        f"{SECTION_AWARE_FILENAME_PREFIX}{filename}": filename
+        for filename in dataset.corpus_files
+    }
+
+
 def resolve_benchmark_documents(
     dataset: AnswerQualityDataset,
+    *,
+    chunking_strategy: str = "original",
 ) -> dict[str, UUID]:
     """
     Resolve benchmark filenames to already-indexed database documents.
 
-    This function deliberately does not upload or modify documents.
+    This function deliberately does not upload, reprocess, rename, or modify
+    documents. The section-aware strategy resolves the existing experimental
+    copies by their explicit filename prefix.
     """
+
+    if chunking_strategy not in CHUNKING_STRATEGIES:
+        raise AnswerQualityEvaluationError(
+            "chunking_strategy must be 'original' or 'section_aware'."
+        )
 
     document_ids: dict[str, UUID] = {}
 
     with SessionLocal() as db:
         for filename in dataset.corpus_files:
-            corpus_path = EVALUATION_DIR / "corpus" / filename
+            if chunking_strategy == "original":
+                corpus_path = EVALUATION_DIR / "corpus" / filename
 
-            try:
-                content = corpus_path.read_bytes()
-            except OSError as exc:
-                raise AnswerQualityEvaluationError(
-                    f"Unable to read benchmark document: {filename}."
-                ) from exc
+                try:
+                    content = corpus_path.read_bytes()
+                except OSError as exc:
+                    raise AnswerQualityEvaluationError(
+                        f"Unable to read benchmark document: {filename}."
+                    ) from exc
 
-            content_hash = hashlib.sha256(content).hexdigest()
+                content_hash = hashlib.sha256(content).hexdigest()
 
-            document = db.scalar(
-                select(Document).where(Document.sha256 == content_hash)
-            )
-
-            if document is None:
-                raise AnswerQualityEvaluationError(
-                    f"Benchmark document {filename!r} is not registered. "
-                    "Index the answer-quality benchmark corpus before "
-                    "running the evaluation."
+                document = db.scalar(
+                    select(Document).where(Document.sha256 == content_hash)
                 )
+
+                if document is None:
+                    raise AnswerQualityEvaluationError(
+                        f"Benchmark document {filename!r} is not registered. "
+                        "Index the answer-quality benchmark corpus before "
+                        "running the evaluation."
+                    )
+
+                actual_filename = filename
+
+            else:
+                actual_filename = (
+                    f"{SECTION_AWARE_FILENAME_PREFIX}{filename}"
+                )
+
+                matches = db.scalars(
+                    select(Document).where(
+                        Document.filename == actual_filename
+                    )
+                ).all()
+
+                if not matches:
+                    raise AnswerQualityEvaluationError(
+                        f"Section-aware benchmark document "
+                        f"{actual_filename!r} is not registered. "
+                        "Run the section-aware ingestion experiment first."
+                    )
+
+                if len(matches) != 1:
+                    raise AnswerQualityEvaluationError(
+                        f"Expected exactly one section-aware document named "
+                        f"{actual_filename!r}, found {len(matches)}. "
+                        "Resolve the duplicate documents before evaluation."
+                    )
+
+                document = matches[0]
+
+                chunk_count = db.scalar(
+                    select(func.count(Chunk.id)).where(
+                        Chunk.document_id == document.id
+                    )
+                )
+
+                if not chunk_count:
+                    raise AnswerQualityEvaluationError(
+                        f"Section-aware benchmark document "
+                        f"{actual_filename!r} has no persisted chunks."
+                    )
 
             if (
                 document.status != "completed"
                 or document.indexing_status != "completed"
             ):
                 raise AnswerQualityEvaluationError(
-                    f"Benchmark document {filename!r} exists but is not "
-                    "fully processed and indexed."
+                    f"Benchmark document {actual_filename!r} exists but is "
+                    "not fully processed and indexed."
                 )
 
             document_ids[filename] = document.id
@@ -267,8 +353,14 @@ def _execute_case(
     client: TestClient,
     case: AnswerQualityCase,
     document_ids: list[UUID],
+    source_filename_mapping: dict[str, str] | None = None,
 ) -> dict:
-    """Submit one case through the public question-answer API."""
+    """
+    Submit one case through the public question-answer API.
+
+    Actual citation filenames are retained in the response and report.
+    A separate response copy uses logical benchmark filenames for scoring.
+    """
 
     started_at = perf_counter()
 
@@ -303,7 +395,26 @@ def _execute_case(
             f"API returned an invalid response for case {case.id}."
         ) from exc
 
-    metrics = evaluate_answer_case(case, answer)
+    scoring_answer = answer
+
+    if source_filename_mapping:
+        scoring_citations = [
+            citation.model_copy(
+                update={
+                    "filename": source_filename_mapping.get(
+                        citation.filename,
+                        citation.filename,
+                    )
+                }
+            )
+            for citation in answer.citations
+        ]
+
+        scoring_answer = answer.model_copy(
+            update={"citations": scoring_citations}
+        )
+
+    metrics = evaluate_answer_case(case, scoring_answer)
 
     return {
         "case_id": case.id,
@@ -317,6 +428,14 @@ def _execute_case(
             {
                 "citation_id": citation.citation_id,
                 "filename": citation.filename,
+                "logical_source_filename": (
+                    source_filename_mapping.get(
+                        citation.filename,
+                        citation.filename,
+                    )
+                    if source_filename_mapping
+                    else citation.filename
+                ),
                 "section_title": citation.section_title,
                 "page_start": citation.page_start,
                 "page_end": citation.page_end,
@@ -333,8 +452,14 @@ def build_evaluation_plan(
     dataset: AnswerQualityDataset,
     selected_cases: tuple[AnswerQualityCase, ...],
     document_ids: dict[str, UUID],
+    chunking_strategy: str = "original",
 ) -> dict:
     """Build a dry-run plan without initializing the generation provider."""
+
+    if chunking_strategy not in CHUNKING_STRATEGIES:
+        raise AnswerQualityEvaluationError(
+            "chunking_strategy must be 'original' or 'section_aware'."
+        )
 
     behavior_counts = {}
 
@@ -345,6 +470,7 @@ def build_evaluation_plan(
     return {
         "dataset_name": dataset.dataset_name,
         "dataset_version": dataset.version,
+        "chunking_strategy": chunking_strategy,
         "total_dataset_cases": len(dataset.cases),
         "selected_case_count": len(selected_cases),
         "selected_case_ids": [case.id for case in selected_cases],
@@ -354,6 +480,10 @@ def build_evaluation_plan(
             filename: str(document_id)
             for filename, document_id in document_ids.items()
         },
+        "source_filename_mapping": build_source_filename_mapping(
+            dataset,
+            chunking_strategy=chunking_strategy,
+        ),
         "live_requests": 0,
     }
 
@@ -363,7 +493,8 @@ def run_answer_quality_evaluation(
     dry_run: bool = True,
     limit: int | None = None,
     case_ids: tuple[str, ...] | None = None,
-    output_path: Path | str = RESULTS_PATH,
+    output_path: Path | str | None = None,
+    chunking_strategy: str = "original",
 ) -> dict:
     """
     Run answer-quality evaluation through the public FastAPI endpoint.
@@ -375,18 +506,36 @@ def run_answer_quality_evaluation(
     if not isinstance(dry_run, bool):
         raise AnswerQualityEvaluationError("dry_run must be a boolean.")
 
+    if chunking_strategy not in CHUNKING_STRATEGIES:
+        raise AnswerQualityEvaluationError(
+            "chunking_strategy must be 'original' or 'section_aware'."
+        )
+
     dataset = load_answer_quality_dataset()
     selected_cases = select_cases(
         dataset,
         limit=limit,
         case_ids=case_ids,
     )
-    document_ids = resolve_benchmark_documents(dataset)
+
+    if chunking_strategy == "original":
+        document_ids = resolve_benchmark_documents(dataset)
+    else:
+        document_ids = resolve_benchmark_documents(
+            dataset,
+            chunking_strategy=chunking_strategy,
+        )
+
+    source_filename_mapping = build_source_filename_mapping(
+        dataset,
+        chunking_strategy=chunking_strategy,
+    )
 
     plan = build_evaluation_plan(
         dataset=dataset,
         selected_cases=selected_cases,
         document_ids=document_ids,
+        chunking_strategy=chunking_strategy,
     )
 
     if dry_run:
@@ -396,6 +545,7 @@ def run_answer_quality_evaluation(
         print("=" * 70)
         print(f"\nDataset: {dataset.dataset_name}")
         print(f"Version: {dataset.version}")
+        print(f"Chunking strategy: {chunking_strategy}")
         print(f"Total dataset cases: {len(dataset.cases)}")
         print(f"Selected cases: {len(selected_cases)}")
         print(f"Indexed benchmark documents: {len(document_ids)}")
@@ -421,6 +571,7 @@ def run_answer_quality_evaluation(
     print("ANSWER-QUALITY EVALUATION - LIVE RUN")
     print("=" * 70)
     print(f"\nDataset: {dataset.dataset_name} v{dataset.version}")
+    print(f"Chunking strategy: {chunking_strategy}")
     print(f"Cases selected: {len(selected_cases)}")
     print("Sending requests through POST /questions/ask")
 
@@ -431,11 +582,19 @@ def run_answer_quality_evaluation(
                 f"\nEvaluating case {index}/{len(selected_cases)}: {case.id}"
             )
 
-            result = _execute_case(
-                client=client,
-                case=case,
-                document_ids=list(document_ids.values()),
-            )
+            if chunking_strategy == "original":
+                result = _execute_case(
+                    client=client,
+                    case=case,
+                    document_ids=list(document_ids.values()),
+                )
+            else:
+                result = _execute_case(
+                    client=client,
+                    case=case,
+                    document_ids=list(document_ids.values()),
+                    source_filename_mapping=source_filename_mapping,
+                )
 
             case_results.append(result)
             latencies.append(result["latency_ms"])
@@ -461,6 +620,7 @@ def run_answer_quality_evaluation(
             "method": "Live requests through the public FastAPI endpoint",
             "dataset_name": dataset.dataset_name,
             "dataset_version": dataset.version,
+            "chunking_strategy": chunking_strategy,
             "case_count": len(case_results),
             "corpus_document_count": len(document_ids),
             "generated_at": datetime.now(UTC).isoformat(),
@@ -469,11 +629,15 @@ def run_answer_quality_evaluation(
                 "Lexical fact coverage uses contiguous normalized phrase "
                 "matching against the required facts. The legacy "
                 "required_fact_coverage field contains the same score. "
-                "Expected-source precision and recall use unique filenames. "
-                "Evidence coverage checks normalized evidence phrases in "
-                "citations from the expected files. These measurements are "
-                "proxies and do not establish semantic faithfulness, "
-                "factual correctness, or citation relevance."
+                "Expected-source precision and recall use unique logical "
+                "benchmark filenames. Evidence coverage checks normalized "
+                "evidence phrases in citations from the corresponding "
+                "logical benchmark file. For section-aware evaluation, "
+                "actual experimental filenames are mapped to their original "
+                "logical benchmark filenames for scoring only. Actual "
+                "citation filenames remain unchanged in the report. These "
+                "measurements are proxies and do not establish semantic "
+                "faithfulness, factual correctness, or citation relevance."
             ),
             "metric_definitions": {
                 "behavior_accuracy": (
@@ -491,22 +655,29 @@ def run_answer_quality_evaluation(
                     "Backward-compatible alias of lexical_fact_coverage."
                 ),
                 "source_precision": (
-                    "Expected-source precision: unique cited filenames that "
-                    "belong to the expected-source set divided by all unique "
-                    "cited filenames."
+                    "Expected-source precision: unique cited logical "
+                    "benchmark filenames that belong to the expected-source "
+                    "set divided by all unique cited logical filenames."
                 ),
                 "source_recall": (
-                    "Expected-source recall: unique expected filenames cited "
-                    "divided by all expected filenames."
+                    "Expected-source recall: unique expected logical "
+                    "benchmark filenames cited divided by all expected "
+                    "logical filenames."
                 ),
                 "evidence_coverage": (
                     "Proportion of expected evidence phrases found in "
-                    "citation evidence from the corresponding expected file."
+                    "citation evidence from the corresponding logical "
+                    "benchmark file."
                 ),
                 "unexpected_sources": (
-                    "Cited filenames outside the expected-source set. These "
-                    "are additional sources, not automatically irrelevant "
-                    "or incorrect citations."
+                    "Cited logical filenames outside the expected-source "
+                    "set. These are additional sources, not automatically "
+                    "irrelevant or incorrect citations."
+                ),
+                "logical_source_filename": (
+                    "The original benchmark filename used for scoring. "
+                    "The filename field retains the actual indexed document "
+                    "filename returned by the API."
                 ),
             },
             "unimplemented_quality_dimensions": {
@@ -538,6 +709,7 @@ def run_answer_quality_evaluation(
             filename: str(document_id)
             for filename, document_id in document_ids.items()
         },
+        "source_filename_mapping": source_filename_mapping,
         "aggregate_metrics": calculate_aggregate_metrics(case_results),
         "operational_metrics": {
             "request_latency": _summarize_latency(latencies),
@@ -550,7 +722,15 @@ def run_answer_quality_evaluation(
         "case_results": case_results,
     }
 
-    destination = Path(output_path)
+    if output_path is None:
+        destination = (
+            RESULTS_PATH
+            if chunking_strategy == "original"
+            else SECTION_AWARE_RESULTS_PATH
+        )
+    else:
+        destination = Path(output_path)
+
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(
         json.dumps(report, indent=2),
@@ -562,6 +742,7 @@ def run_answer_quality_evaluation(
     print("\n" + "=" * 70)
     print("ANSWER-QUALITY EVALUATION SUMMARY")
     print("=" * 70)
+    print(f"Chunking strategy: {chunking_strategy}")
     print(f"Behavior accuracy: {overall['behavior_accuracy']}")
     print(
         "Assessable cases: "

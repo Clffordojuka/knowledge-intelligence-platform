@@ -95,6 +95,78 @@ def test_upload_valid_txt_document(client, db_session):
     assert persisted_chunks[0].content == "Internal credit policy document."
 
 
+def test_upload_numbered_sections_persists_section_titles(
+    client,
+    db_session,
+    monkeypatch,
+):
+    content = (
+        "INTERNAL CREDIT POLICY\n\n"
+        "1. Eligibility\n"
+        "Applicants must satisfy the eligibility requirements.\n\n"
+        "2. Repayment Capacity\n"
+        "The maximum debt service ratio is 40 percent.\n\n"
+        "3. Approval Process\n"
+        "Applications require authorized approval.\n"
+    )
+
+    def mock_index_document(db, document_id, client=None):
+        return SimpleNamespace(
+            document_id=document_id,
+            indexed_chunks=0,
+            collection_name="test_collection",
+        )
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.index_document",
+        mock_index_document,
+    )
+
+    response = client.post(
+        "/documents",
+        files={
+            "file": (
+                "sectioned_credit_policy.txt",
+                content.encode("utf-8"),
+                "text/plain",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    data = response.json()
+
+    document = db_session.scalar(
+        select(Document).where(
+            Document.filename == "sectioned_credit_policy.txt"
+        )
+    )
+
+    assert document is not None
+
+    persisted_chunks = db_session.scalars(
+        select(Chunk)
+        .where(Chunk.document_id == document.id)
+        .order_by(Chunk.chunk_index)
+    ).all()
+
+    assert len(persisted_chunks) == data["chunk_count"]
+    assert len(persisted_chunks) >= 3
+
+    section_titles = {
+        chunk.section_title for chunk in persisted_chunks
+    }
+
+    assert section_titles == {
+        "1. Eligibility",
+        "2. Repayment Capacity",
+        "3. Approval Process",
+    }
+
+    assert all(chunk.section_title is not None for chunk in persisted_chunks)
+
+
 def test_upload_duplicate_document_returns_conflict(client, tmp_path):
     content = b"Same internal document content."
 

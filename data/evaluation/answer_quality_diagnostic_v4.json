@@ -1,0 +1,133 @@
+{
+  "experiment": {
+    "name": "Answer-quality evaluation",
+    "method": "Live requests through the public FastAPI endpoint",
+    "dataset_name": "knowledge_intelligence_answer_quality",
+    "dataset_version": "1.0",
+    "case_count": 1,
+    "corpus_document_count": 5,
+    "generated_at": "2026-12-03T17:11:42.559958+00:00",
+    "quality_methodology": "Deterministic lexical and structural measurements. Lexical fact coverage uses contiguous normalized phrase matching against the required facts. The legacy required_fact_coverage field contains the same score. Expected-source precision and recall use unique filenames. Evidence coverage checks normalized evidence phrases in citations from the expected files. These measurements are proxies and do not establish semantic faithfulness, factual correctness, or citation relevance.",
+    "metric_definitions": {
+      "behavior_accuracy": "Proportion of assessable cases for which the API returned the expected answer-versus-abstention behavior. It does not measure answer content correctness.",
+      "lexical_fact_coverage": "Proportion of required facts whose normalized wording appears as a contiguous phrase in the generated answer. This does not detect paraphrases or establish semantic equivalence.",
+      "required_fact_coverage": "Backward-compatible alias of lexical_fact_coverage.",
+      "source_precision": "Expected-source precision: unique cited filenames that belong to the expected-source set divided by all unique cited filenames.",
+      "source_recall": "Expected-source recall: unique expected filenames cited divided by all expected filenames.",
+      "evidence_coverage": "Proportion of expected evidence phrases found in citation evidence from the corresponding expected file.",
+      "unexpected_sources": "Cited filenames outside the expected-source set. These are additional sources, not automatically irrelevant or incorrect citations."
+    },
+    "unimplemented_quality_dimensions": {
+      "semantic_fact_coverage": "Not measured. Requires semantic assessment beyond contiguous phrase matching.",
+      "faithfulness": "Not independently measured. Requires claim-level verification against retrieved evidence.",
+      "citation_relevance": "Not measured. Additional cited sources are not automatically considered irrelevant."
+    },
+    "clarification_handling": "Clarification-required cases are not assessable because the current public response contract does not support a clarification status.",
+    "operational_measurements": "Latency measures end-to-end POST /questions/ask wall-clock time. Token usage and API cost are not reported because the current public response contract does not expose them."
+  },
+  "corpus_documents": {
+    "compliance_policy.txt": "c508cafa-0c59-4981-80bd-f9bcdcc17025",
+    "credit_policy.txt": "4fb81b3a-73c4-4512-8594-461d712a263c",
+    "general_office_procedures.txt": "28ffd589-2c16-4a0c-b4da-bcabdf7e2090",
+    "loan_operations_sop.txt": "2f425200-6cc3-4e41-b5bb-3e3c19a49086",
+    "risk_management_policy.txt": "1cf4ff26-f7dd-4ef1-9faf-7ee8183f7e00"
+  },
+  "aggregate_metrics": {
+    "overall": {
+      "case_count": 1,
+      "assessable_behavior_count": 1,
+      "unassessable_behavior_count": 0,
+      "behavior_accuracy": 1,
+      "quality_metrics": {
+        "required_fact_coverage": {
+          "mean": null,
+          "count": 0
+        },
+        "lexical_fact_coverage": {
+          "mean": null,
+          "count": 0
+        },
+        "source_precision": {
+          "mean": null,
+          "count": 0
+        },
+        "source_recall": {
+          "mean": null,
+          "count": 0
+        },
+        "evidence_coverage": {
+          "mean": null,
+          "count": 0
+        }
+      }
+    },
+    "by_category": {
+      "unanswerable": {
+        "case_count": 1,
+        "assessable_behavior_count": 1,
+        "unassessable_behavior_count": 0,
+        "behavior_accuracy": 1,
+        "quality_metrics": {
+          "required_fact_coverage": {
+            "mean": null,
+            "count": 0
+          },
+          "lexical_fact_coverage": {
+            "mean": null,
+            "count": 0
+          },
+          "source_precision": {
+            "mean": null,
+            "count": 0
+          },
+          "source_recall": {
+            "mean": null,
+            "count": 0
+          },
+          "evidence_coverage": {
+            "mean": null,
+            "count": 0
+          }
+        }
+      }
+    }
+  },
+  "operational_metrics": {
+    "request_latency": {
+      "count": 1,
+      "mean_ms": 12098.546,
+      "median_ms": 12098.546,
+      "min_ms": 12098.546,
+      "max_ms": 12098.546
+    },
+    "token_usage": null,
+    "api_cost": null,
+    "token_and_cost_note": "Unavailable from the current public API response contract."
+  },
+  "case_results": [
+    {
+      "case_id": "aq020",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "expected_behavior": "insufficient_evidence",
+      "actual_status": "insufficient_evidence",
+      "latency_ms": 12098.546,
+      "answer": "The available documents do not specify the annual interest rate charged on personal loans.",
+      "citations": [],
+      "metrics": {
+        "case_id": "aq020",
+        "expected_behavior": "insufficient_evidence",
+        "actual_status": "insufficient_evidence",
+        "behavior_correct": true,
+        "required_fact_coverage": null,
+        "source_precision": null,
+        "source_recall": null,
+        "evidence_coverage": null,
+        "expected_sources_found": [],
+        "unexpected_sources": [],
+        "missing_evidence": [],
+        "lexical_fact_coverage": null
+      }
+    }
+  ]
+}
