@@ -1,4 +1,3 @@
-
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
@@ -26,18 +25,37 @@ class AnswerQualityMetrics:
     unexpected_sources: tuple[str, ...]
     missing_evidence: tuple[str, ...]
 
-    def to_dict(self) -> dict:
-        """Return a JSON-serializable representation of the metrics."""
+    @property
+    def lexical_fact_coverage(self) -> Score:
+        """
+        Explicit name for the legacy required-fact coverage metric.
 
-        return asdict(self)
+        This metric uses normalized phrase matching, not semantic evaluation.
+        """
+
+        return self.required_fact_coverage
+
+    def to_dict(self) -> dict:
+        """
+        Return a JSON-serializable representation.
+
+        The legacy required_fact_coverage key is retained for compatibility.
+        lexical_fact_coverage is added as its clearer equivalent.
+        """
+
+        result = asdict(self)
+        result["lexical_fact_coverage"] = self.lexical_fact_coverage
+        return result
 
 
 def normalize_text(value: str) -> str:
     """
     Normalize text for deterministic phrase matching.
 
-    This performs Unicode normalization, case folding, punctuation removal,
-    and whitespace normalization. It does not perform semantic matching.
+    This performs Unicode normalization, case folding, percentage
+    normalization, punctuation removal, and whitespace normalization.
+
+    It does not perform semantic matching, stemming, or paraphrase detection.
     """
 
     if not isinstance(value, str):
@@ -83,7 +101,12 @@ def _evaluate_required_facts(
     answer: str,
     required_facts: tuple[str, ...],
 ) -> float:
-    """Measure required facts found through normalized phrase matching."""
+    """
+    Measure required facts found through normalized phrase matching.
+
+    A fact is counted only when its normalized wording occurs as a
+    contiguous phrase in the generated answer.
+    """
 
     if not required_facts:
         raise ValueError("Answerable cases must define required facts.")
@@ -100,7 +123,13 @@ def _evaluate_sources(
     expected_sources: tuple[str, ...],
     cited_sources: tuple[str, ...],
 ) -> tuple[float, float, tuple[str, ...], tuple[str, ...]]:
-    """Measure expected-source precision and recall using unique filenames."""
+    """
+    Measure expected-source precision and recall using unique filenames.
+
+    A cited filename outside the expected-source set is classified as an
+    additional source. This classification does not establish that the
+    additional source is irrelevant or that its citation is incorrect.
+    """
 
     expected = set(expected_sources)
     cited = set(cited_sources)
@@ -109,7 +138,7 @@ def _evaluate_sources(
         raise ValueError("Answerable cases must define expected sources.")
 
     correctly_cited = expected & cited
-    unexpected = cited - expected
+    additional_sources = cited - expected
 
     precision = (
         len(correctly_cited) / len(cited)
@@ -122,7 +151,7 @@ def _evaluate_sources(
         precision,
         recall,
         tuple(sorted(correctly_cited)),
-        tuple(sorted(unexpected)),
+        tuple(sorted(additional_sources)),
     )
 
 
@@ -169,6 +198,10 @@ def evaluate_answer_case(
 
     Clarification-required cases are intentionally marked as not assessable
     because QuestionAnswerResponse currently has no clarification status.
+
+    For answerable cases, behavior correctness measures whether the service
+    returned an answer rather than abstaining. Content and citation metrics
+    are evaluated separately.
     """
 
     if not isinstance(case, AnswerQualityCase):

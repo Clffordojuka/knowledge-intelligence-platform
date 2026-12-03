@@ -256,3 +256,34 @@ def test_metrics_can_be_serialized():
 
     assert result["case_id"] == "aq-test"
     assert result["required_fact_coverage"] == 1.0
+
+def test_lexical_fact_coverage_is_legacy_metric_alias(dataset):
+    case = get_case(dataset, "answerable")
+    response = make_answered_response(case)
+
+    metrics = evaluate_answer_case(case, response)
+
+    assert metrics.lexical_fact_coverage == metrics.required_fact_coverage
+
+
+def test_serialized_metrics_include_legacy_and_clear_metric_names():
+    from app.evaluation.answer_quality_metrics import AnswerQualityMetrics
+
+    metrics = AnswerQualityMetrics(
+        case_id="aq-test",
+        expected_behavior="answerable",
+        actual_status="answered",
+        behavior_correct=True,
+        required_fact_coverage=0.75,
+        source_precision=1.0,
+        source_recall=1.0,
+        evidence_coverage=1.0,
+        expected_sources_found=("credit_policy.txt",),
+        unexpected_sources=(),
+        missing_evidence=(),
+    )
+
+    result = metrics.to_dict()
+
+    assert result["required_fact_coverage"] == 0.75
+    assert result["lexical_fact_coverage"] == 0.75

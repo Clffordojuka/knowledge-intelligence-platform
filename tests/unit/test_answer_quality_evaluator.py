@@ -184,6 +184,32 @@ def test_aggregate_metrics_excludes_unassessable_behavior_cases():
         == 1
     )
 
+def test_aggregate_metrics_exposes_lexical_fact_coverage_alias():
+    case_results = [
+        {
+            "category": "direct_factual",
+            "metrics": {
+                "behavior_correct": True,
+                "required_fact_coverage": 0.75,
+                "lexical_fact_coverage": 0.75,
+                "source_precision": 1.0,
+                "source_recall": 1.0,
+                "evidence_coverage": 1.0,
+            },
+        },
+    ]
+
+    aggregate = calculate_aggregate_metrics(case_results)
+    quality_metrics = aggregate["overall"]["quality_metrics"]
+
+    assert quality_metrics["required_fact_coverage"] == {
+        "mean": 0.75,
+        "count": 1,
+    }
+    assert quality_metrics["lexical_fact_coverage"] == {
+        "mean": 0.75,
+        "count": 1,
+    }
 
 def test_aggregate_metrics_rejects_empty_results():
     with pytest.raises(

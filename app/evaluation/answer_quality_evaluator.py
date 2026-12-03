@@ -1,3 +1,5 @@
+
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +28,7 @@ RESULTS_PATH = EVALUATION_DIR / "answer_quality_results_v1.json"
 
 ANSWER_QUALITY_METRIC_NAMES = (
     "required_fact_coverage",
+    "lexical_fact_coverage",
     "source_precision",
     "source_recall",
     "evidence_coverage",
@@ -104,8 +107,6 @@ def resolve_benchmark_documents(
                     f"Unable to read benchmark document: {filename}."
                 ) from exc
 
-            import hashlib
-
             content_hash = hashlib.sha256(content).hexdigest()
 
             document = db.scalar(
@@ -153,6 +154,23 @@ def _summarize_scores(values: list[float]) -> dict:
     }
 
 
+def _get_metric_value(metrics: dict, metric_name: str):
+    """
+    Retrieve a metric while supporting legacy and newer report names.
+
+    Older test fixtures and reports may contain only
+    required_fact_coverage. Newer results also expose lexical_fact_coverage.
+    """
+
+    if metric_name == "lexical_fact_coverage":
+        return metrics.get(
+            "lexical_fact_coverage",
+            metrics.get("required_fact_coverage"),
+        )
+
+    return metrics.get(metric_name)
+
+
 def _summarize_case_metrics(case_results: list[dict]) -> dict:
     """Aggregate deterministic metrics over assessable case results."""
 
@@ -175,10 +193,11 @@ def _summarize_case_metrics(case_results: list[dict]) -> dict:
 
     for metric_name in ANSWER_QUALITY_METRIC_NAMES:
         values = [
-            result["metrics"][metric_name]
+            _get_metric_value(result["metrics"], metric_name)
             for result in case_results
-            if result["metrics"][metric_name] is not None
+            if _get_metric_value(result["metrics"], metric_name) is not None
         ]
+
         metric_summaries[metric_name] = _summarize_scores(values)
 
     return {
@@ -373,7 +392,7 @@ def run_answer_quality_evaluation(
     if dry_run:
         print("\n" + "=" * 70)
         print("KNOWLEDGE INTELLIGENCE PLATFORM")
-        print("ANSWER-QUALITY EVALUATION — DRY RUN")
+        print("ANSWER-QUALITY EVALUATION - DRY RUN")
         print("=" * 70)
         print(f"\nDataset: {dataset.dataset_name}")
         print(f"Version: {dataset.version}")
@@ -399,7 +418,7 @@ def run_answer_quality_evaluation(
 
     print("\n" + "=" * 70)
     print("KNOWLEDGE INTELLIGENCE PLATFORM")
-    print("ANSWER-QUALITY EVALUATION — LIVE RUN")
+    print("ANSWER-QUALITY EVALUATION - LIVE RUN")
     print("=" * 70)
     print(f"\nDataset: {dataset.dataset_name} v{dataset.version}")
     print(f"Cases selected: {len(selected_cases)}")
@@ -447,11 +466,63 @@ def run_answer_quality_evaluation(
             "generated_at": datetime.now(UTC).isoformat(),
             "quality_methodology": (
                 "Deterministic lexical and structural measurements. "
-                "Required-fact and evidence coverage use normalized phrase "
-                "matching. Source precision and recall use unique filenames. "
-                "These metrics are proxies and do not establish semantic "
-                "faithfulness or factual correctness."
+                "Lexical fact coverage uses contiguous normalized phrase "
+                "matching against the required facts. The legacy "
+                "required_fact_coverage field contains the same score. "
+                "Expected-source precision and recall use unique filenames. "
+                "Evidence coverage checks normalized evidence phrases in "
+                "citations from the expected files. These measurements are "
+                "proxies and do not establish semantic faithfulness, "
+                "factual correctness, or citation relevance."
             ),
+            "metric_definitions": {
+                "behavior_accuracy": (
+                    "Proportion of assessable cases for which the API "
+                    "returned the expected answer-versus-abstention behavior. "
+                    "It does not measure answer content correctness."
+                ),
+                "lexical_fact_coverage": (
+                    "Proportion of required facts whose normalized wording "
+                    "appears as a contiguous phrase in the generated answer. "
+                    "This does not detect paraphrases or establish semantic "
+                    "equivalence."
+                ),
+                "required_fact_coverage": (
+                    "Backward-compatible alias of lexical_fact_coverage."
+                ),
+                "source_precision": (
+                    "Expected-source precision: unique cited filenames that "
+                    "belong to the expected-source set divided by all unique "
+                    "cited filenames."
+                ),
+                "source_recall": (
+                    "Expected-source recall: unique expected filenames cited "
+                    "divided by all expected filenames."
+                ),
+                "evidence_coverage": (
+                    "Proportion of expected evidence phrases found in "
+                    "citation evidence from the corresponding expected file."
+                ),
+                "unexpected_sources": (
+                    "Cited filenames outside the expected-source set. These "
+                    "are additional sources, not automatically irrelevant "
+                    "or incorrect citations."
+                ),
+            },
+            "unimplemented_quality_dimensions": {
+                "semantic_fact_coverage": (
+                    "Not measured. Requires semantic assessment beyond "
+                    "contiguous phrase matching."
+                ),
+                "faithfulness": (
+                    "Not independently measured. Requires claim-level "
+                    "verification against retrieved evidence."
+                ),
+                "citation_relevance": (
+                    "Not measured. Additional cited sources are not "
+                    "automatically considered irrelevant."
+                ),
+            },
             "clarification_handling": (
                 "Clarification-required cases are not assessable because "
                 "the current public response contract does not support a "
@@ -491,10 +562,7 @@ def run_answer_quality_evaluation(
     print("\n" + "=" * 70)
     print("ANSWER-QUALITY EVALUATION SUMMARY")
     print("=" * 70)
-    print(
-        "Behavior accuracy: "
-        f"{overall['behavior_accuracy']}"
-    )
+    print(f"Behavior accuracy: {overall['behavior_accuracy']}")
     print(
         "Assessable cases: "
         f"{overall['assessable_behavior_count']}"
