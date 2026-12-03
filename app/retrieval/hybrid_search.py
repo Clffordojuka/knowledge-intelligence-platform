@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -42,7 +43,7 @@ def search_hybrid_chunks(
     embedding_service: EmbeddingService | None = None,
     rerank: bool = False,
     reranker: CrossEncoder | None = None,
-    document_ids: list[UUID] | None = None,
+    document_ids: list[UUID] | tuple[UUID, ...] | None = None,
     query_instruction: str | None = None,
 ) -> list[HybridSearchResult]:
     """Retrieve, fuse, and optionally rerank semantic and keyword results."""
@@ -76,14 +77,17 @@ def search_hybrid_chunks(
         raise ValueError("Specify either document_id or document_ids, not both.")
 
     if document_ids is not None:
-        if not isinstance(document_ids, list) or not document_ids:
-            raise ValueError("Document IDs must be a non-empty list.")
+        if not isinstance(document_ids, (list, tuple)) or not document_ids:
+            raise ValueError("Document IDs must be a non-empty list or tuple.")
 
         if any(not isinstance(item, UUID) for item in document_ids):
             raise ValueError("Every document ID must be a UUID.")
 
         if len(document_ids) != len(set(document_ids)):
             raise ValueError("Document IDs must not contain duplicates.")
+
+        # Normalize the API's tuple representation for lower-level retrieval.
+        document_ids = list(document_ids)
 
     if query_instruction is not None:
         if not isinstance(query_instruction, str) or not query_instruction.strip():
@@ -130,7 +134,9 @@ def search_hybrid_chunks(
         FusionError,
         RerankingError,
     ) as exc:
-        raise HybridRetrievalError("Hybrid retrieval could not be completed.") from exc
+        raise HybridRetrievalError(
+            "Hybrid retrieval could not be completed."
+        ) from exc
 
     except Exception as exc:
         raise HybridRetrievalError(

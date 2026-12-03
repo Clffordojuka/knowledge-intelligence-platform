@@ -1,0 +1,121 @@
+{
+  "experiment": {
+    "name": "Answer-quality evaluation",
+    "method": "Live requests through the public FastAPI endpoint",
+    "dataset_name": "knowledge_intelligence_answer_quality",
+    "dataset_version": "1.0",
+    "case_count": 1,
+    "corpus_document_count": 5,
+    "generated_at": "2026-12-03T11:20:27.881000+00:00",
+    "quality_methodology": "Deterministic lexical and structural measurements. Required-fact and evidence coverage use normalized phrase matching. Source precision and recall use unique filenames. These metrics are proxies and do not establish semantic faithfulness or factual correctness.",
+    "clarification_handling": "Clarification-required cases are not assessable because the current public response contract does not support a clarification status.",
+    "operational_measurements": "Latency measures end-to-end POST /questions/ask wall-clock time. Token usage and API cost are not reported because the current public response contract does not expose them."
+  },
+  "corpus_documents": {
+    "compliance_policy.txt": "c508cafa-0c59-4981-80bd-f9bcdcc17025",
+    "credit_policy.txt": "4fb81b3a-73c4-4512-8594-461d712a263c",
+    "general_office_procedures.txt": "28ffd589-2c16-4a0c-b4da-bcabdf7e2090",
+    "loan_operations_sop.txt": "2f425200-6cc3-4e41-b5bb-3e3c19a49086",
+    "risk_management_policy.txt": "1cf4ff26-f7dd-4ef1-9faf-7ee8183f7e00"
+  },
+  "aggregate_metrics": {
+    "overall": {
+      "case_count": 1,
+      "assessable_behavior_count": 1,
+      "unassessable_behavior_count": 0,
+      "behavior_accuracy": 1,
+      "quality_metrics": {
+        "required_fact_coverage": {
+          "mean": 1.0,
+          "count": 1
+        },
+        "source_precision": {
+          "mean": 1.0,
+          "count": 1
+        },
+        "source_recall": {
+          "mean": 1.0,
+          "count": 1
+        },
+        "evidence_coverage": {
+          "mean": 1.0,
+          "count": 1
+        }
+      }
+    },
+    "by_category": {
+      "direct_factual": {
+        "case_count": 1,
+        "assessable_behavior_count": 1,
+        "unassessable_behavior_count": 0,
+        "behavior_accuracy": 1,
+        "quality_metrics": {
+          "required_fact_coverage": {
+            "mean": 1.0,
+            "count": 1
+          },
+          "source_precision": {
+            "mean": 1.0,
+            "count": 1
+          },
+          "source_recall": {
+            "mean": 1.0,
+            "count": 1
+          },
+          "evidence_coverage": {
+            "mean": 1.0,
+            "count": 1
+          }
+        }
+      }
+    }
+  },
+  "operational_metrics": {
+    "request_latency": {
+      "count": 1,
+      "mean_ms": 19440.556,
+      "median_ms": 19440.556,
+      "min_ms": 19440.556,
+      "max_ms": 19440.556
+    },
+    "token_usage": null,
+    "api_cost": null,
+    "token_and_cost_note": "Unavailable from the current public API response contract."
+  },
+  "case_results": [
+    {
+      "case_id": "aq002",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "expected_behavior": "answerable",
+      "actual_status": "answered",
+      "latency_ms": 19440.556,
+      "answer": "The maximum permitted debt-service ratio is 40 percent. Applicants exceeding this threshold must not receive standard loan approval without an authorized exception.",
+      "citations": [
+        {
+          "citation_id": "C1",
+          "filename": "credit_policy.txt",
+          "section_title": null,
+          "page_start": 1,
+          "page_end": 1,
+          "evidence": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.\n\n2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.\n\n3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk."
+        }
+      ],
+      "metrics": {
+        "case_id": "aq002",
+        "expected_behavior": "answerable",
+        "actual_status": "answered",
+        "behavior_correct": true,
+        "required_fact_coverage": 1.0,
+        "source_precision": 1.0,
+        "source_recall": 1.0,
+        "evidence_coverage": 1.0,
+        "expected_sources_found": [
+          "credit_policy.txt"
+        ],
+        "unexpected_sources": [],
+        "missing_evidence": []
+      }
+    }
+  ]
+}
