@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Literal
@@ -15,10 +16,16 @@ from app.retrieval.context_expansion import (
     ExpandedContext,
     expand_retrieved_context,
 )
+from app.retrieval.context_selection import select_expanded_contexts
 from app.retrieval.fusion import HybridSearchResult
 from app.retrieval.hybrid_search import search_hybrid_chunks
 
-PipelineStage = Literal["retrieval", "expansion", "assembly"]
+PipelineStage = Literal[
+    "retrieval",
+    "expansion",
+    "selection",
+    "assembly",
+]
 
 
 class RetrievalPipelineError(RuntimeError):
@@ -41,7 +48,7 @@ def _validate_non_negative_integer(value: int, name: str) -> None:
 
 @dataclass(frozen=True)
 class RetrievalPipelineConfig:
-    """Configuration for retrieval, expansion, and context assembly."""
+    """Configuration for retrieval, expansion, selection, and assembly."""
 
     retrieval_limit: int = 10
     candidate_limit: int | None = 20
@@ -51,6 +58,9 @@ class RetrievalPipelineConfig:
     expansion_before: int = 1
     expansion_after: int = 1
     max_expanded_context_chars: int = 4000
+
+    context_selection_enabled: bool = False
+    selection_max_context_chars: int = 8000
 
     max_context_chars: int = 12000
     max_overlap_chars: int = 1000
@@ -78,6 +88,9 @@ class RetrievalPipelineConfig:
         if not isinstance(self.expand_context, bool):
             raise ValueError("expand_context must be a boolean.")
 
+        if not isinstance(self.context_selection_enabled, bool):
+            raise ValueError("context_selection_enabled must be a boolean.")
+
         _validate_non_negative_integer(
             self.expansion_before,
             "expansion_before",
@@ -92,6 +105,10 @@ class RetrievalPipelineConfig:
             "max_expanded_context_chars",
         )
         _validate_positive_integer(
+            self.selection_max_context_chars,
+            "selection_max_context_chars",
+        )
+        _validate_positive_integer(
             self.max_context_chars,
             "max_context_chars",
         )
@@ -99,6 +116,7 @@ class RetrievalPipelineConfig:
             self.max_overlap_chars,
             "max_overlap_chars",
         )
+
 
 
 @dataclass(frozen=True)
@@ -109,6 +127,7 @@ class RetrievalPipelineTimings:
     expansion_ms: float
     assembly_ms: float
     total_ms: float
+    selection_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -133,11 +152,10 @@ def run_retrieval_pipeline(
     embedding_service: EmbeddingService | None = None,
     reranker=None,
 ) -> RetrievalPipelineResult:
-    """Run hybrid retrieval, optional reranking, expansion, and assembly.
+    """Run hybrid retrieval, expansion, optional selection, and assembly.
 
-    Retrieval and context assembly remain separate operations internally.
-    This function provides one coordinated entry point for the generation
-    service.
+    Context selection is an opt-in experimental stage. When disabled,
+    the expanded contexts pass directly to assembly as before.
 
     Operational failures are wrapped with the pipeline stage that failed.
     Invalid user input and configuration raise ValueError.
@@ -215,13 +233,33 @@ def run_retrieval_pipeline(
 
     expansion_ms = (perf_counter() - expansion_started) * 1000
 
-    # Stage 3: deduplication, overlap removal, provenance, and global budget.
+    # Stage 3: optional question-aware context selection.
+    selection_started = perf_counter()
+
+    if config.context_selection_enabled:
+        try:
+            selected_contexts = select_expanded_contexts(
+                normalized_query,
+                expanded_contexts,
+                max_context_chars=config.selection_max_context_chars,
+            )
+        except Exception as exc:
+            raise RetrievalPipelineError(
+                "selection",
+                "Context selection failed.",
+            ) from exc
+    else:
+        selected_contexts = tuple(expanded_contexts)
+
+    selection_ms = (perf_counter() - selection_started) * 1000
+
+    # Stage 4: deduplication, overlap removal, provenance, and global budget.
     assembly_started = perf_counter()
 
     try:
         assembled_context = assemble_expanded_contexts(
             db=db,
-            expanded_contexts=expanded_contexts,
+            expanded_contexts=list(selected_contexts),
             max_context_chars=config.max_context_chars,
             max_overlap_chars=config.max_overlap_chars,
         )
@@ -237,11 +275,12 @@ def run_retrieval_pipeline(
     return RetrievalPipelineResult(
         query=normalized_query,
         retrieved_chunks=tuple(retrieved_chunks),
-        expanded_contexts=tuple(expanded_contexts),
+        expanded_contexts=tuple(selected_contexts),
         assembled_context=assembled_context,
         timings=RetrievalPipelineTimings(
             retrieval_ms=retrieval_ms,
             expansion_ms=expansion_ms,
+            selection_ms=selection_ms,
             assembly_ms=assembly_ms,
             total_ms=total_ms,
         ),

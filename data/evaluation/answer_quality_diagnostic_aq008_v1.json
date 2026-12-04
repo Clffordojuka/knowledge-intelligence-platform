@@ -1,0 +1,154 @@
+{
+  "experiment": {
+    "name": "Answer-quality evaluation",
+    "method": "Live requests through the public FastAPI endpoint",
+    "dataset_name": "knowledge_intelligence_answer_quality",
+    "dataset_version": "1.0",
+    "chunking_strategy": "section_aware",
+    "case_count": 1,
+    "corpus_document_count": 5,
+    "generated_at": "2026-12-04T09:09:22.037680+00:00",
+    "quality_methodology": "Deterministic lexical and structural measurements. Lexical fact coverage uses contiguous normalized phrase matching against the required facts. The legacy required_fact_coverage field contains the same score. Expected-source precision and recall use unique logical benchmark filenames. Evidence coverage checks normalized evidence phrases in citations from the corresponding logical benchmark file. For section-aware evaluation, actual experimental filenames are mapped to their original logical benchmark filenames for scoring only. Actual citation filenames remain unchanged in the report. These measurements are proxies and do not establish semantic faithfulness, factual correctness, or citation relevance.",
+    "metric_definitions": {
+      "behavior_accuracy": "Proportion of assessable cases for which the API returned the expected answer-versus-abstention behavior. It does not measure answer content correctness.",
+      "lexical_fact_coverage": "Proportion of required facts whose normalized wording appears as a contiguous phrase in the generated answer. This does not detect paraphrases or establish semantic equivalence.",
+      "required_fact_coverage": "Backward-compatible alias of lexical_fact_coverage.",
+      "source_precision": "Expected-source precision: unique cited logical benchmark filenames that belong to the expected-source set divided by all unique cited logical filenames.",
+      "source_recall": "Expected-source recall: unique expected logical benchmark filenames cited divided by all expected logical filenames.",
+      "evidence_coverage": "Proportion of expected evidence phrases found in citation evidence from the corresponding logical benchmark file.",
+      "unexpected_sources": "Cited logical filenames outside the expected-source set. These are additional sources, not automatically irrelevant or incorrect citations.",
+      "logical_source_filename": "The original benchmark filename used for scoring. The filename field retains the actual indexed document filename returned by the API."
+    },
+    "unimplemented_quality_dimensions": {
+      "semantic_fact_coverage": "Not measured. Requires semantic assessment beyond contiguous phrase matching.",
+      "faithfulness": "Not independently measured. Requires claim-level verification against retrieved evidence.",
+      "citation_relevance": "Not measured. Additional cited sources are not automatically considered irrelevant."
+    },
+    "clarification_handling": "Clarification-required cases are not assessable because the current public response contract does not support a clarification status.",
+    "operational_measurements": "Latency measures end-to-end POST /questions/ask wall-clock time. Token usage and API cost are not reported because the current public response contract does not expose them."
+  },
+  "corpus_documents": {
+    "compliance_policy.txt": "39f24466-e953-4a02-af45-6c0b98fde37e",
+    "credit_policy.txt": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+    "general_office_procedures.txt": "4e17706a-531f-408c-94d0-3ee92507c70b",
+    "loan_operations_sop.txt": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+    "risk_management_policy.txt": "446ef462-f688-44ba-8732-4bc943524edf"
+  },
+  "source_filename_mapping": {
+    "section_aware__compliance_policy.txt": "compliance_policy.txt",
+    "section_aware__credit_policy.txt": "credit_policy.txt",
+    "section_aware__general_office_procedures.txt": "general_office_procedures.txt",
+    "section_aware__loan_operations_sop.txt": "loan_operations_sop.txt",
+    "section_aware__risk_management_policy.txt": "risk_management_policy.txt"
+  },
+  "aggregate_metrics": {
+    "overall": {
+      "case_count": 1,
+      "assessable_behavior_count": 1,
+      "unassessable_behavior_count": 0,
+      "behavior_accuracy": 1,
+      "quality_metrics": {
+        "required_fact_coverage": {
+          "mean": 0.0,
+          "count": 1
+        },
+        "lexical_fact_coverage": {
+          "mean": 0.0,
+          "count": 1
+        },
+        "source_precision": {
+          "mean": 1.0,
+          "count": 1
+        },
+        "source_recall": {
+          "mean": 1.0,
+          "count": 1
+        },
+        "evidence_coverage": {
+          "mean": 1.0,
+          "count": 1
+        }
+      }
+    },
+    "by_category": {
+      "direct_factual": {
+        "case_count": 1,
+        "assessable_behavior_count": 1,
+        "unassessable_behavior_count": 0,
+        "behavior_accuracy": 1,
+        "quality_metrics": {
+          "required_fact_coverage": {
+            "mean": 0.0,
+            "count": 1
+          },
+          "lexical_fact_coverage": {
+            "mean": 0.0,
+            "count": 1
+          },
+          "source_precision": {
+            "mean": 1.0,
+            "count": 1
+          },
+          "source_recall": {
+            "mean": 1.0,
+            "count": 1
+          },
+          "evidence_coverage": {
+            "mean": 1.0,
+            "count": 1
+          }
+        }
+      }
+    }
+  },
+  "operational_metrics": {
+    "request_latency": {
+      "count": 1,
+      "mean_ms": 17841.852,
+      "median_ms": 17841.852,
+      "min_ms": 17841.852,
+      "max_ms": 17841.852
+    },
+    "token_usage": null,
+    "api_cost": null,
+    "token_and_cost_note": "Unavailable from the current public API response contract."
+  },
+  "case_results": [
+    {
+      "case_id": "aq008",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "expected_behavior": "answerable",
+      "actual_status": "answered",
+      "latency_ms": 17841.852,
+      "answer": "Reserve the room through the internal scheduling system. Include the meeting title, expected attendance, date, and duration.",
+      "citations": [
+        {
+          "citation_id": "C1",
+          "filename": "section_aware__general_office_procedures.txt",
+          "logical_source_filename": "general_office_procedures.txt",
+          "section_title": "1. Meeting Room Reservations",
+          "page_start": 1,
+          "page_end": 1,
+          "evidence": "GENERAL OFFICE PROCEDURES\n\n1. Meeting Room Reservations\nEmployees should reserve meeting rooms through the internal scheduling\nsystem. Reservations should include the meeting title, expected attendance,\ndate, and duration."
+        }
+      ],
+      "metrics": {
+        "case_id": "aq008",
+        "expected_behavior": "answerable",
+        "actual_status": "answered",
+        "behavior_correct": true,
+        "required_fact_coverage": 0.0,
+        "source_precision": 1.0,
+        "source_recall": 1.0,
+        "evidence_coverage": 1.0,
+        "expected_sources_found": [
+          "general_office_procedures.txt"
+        ],
+        "unexpected_sources": [],
+        "missing_evidence": [],
+        "lexical_fact_coverage": 0.0
+      }
+    }
+  ]
+}

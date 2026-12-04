@@ -357,3 +357,169 @@ def test_wraps_assembly_failure(monkeypatch):
 
     assert exc_info.value.stage == "assembly"
     assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+
+
+def test_context_selection_is_skipped_by_default(monkeypatch):
+    result = make_retrieval_result()
+    expanded = make_expanded_context(result)
+    assembled = make_assembled_context()
+    captured = {}
+
+    monkeypatch.setattr(
+        pipeline,
+        "search_hybrid_chunks",
+        lambda **kwargs: [result],
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "expand_retrieved_context",
+        lambda **kwargs: expanded,
+    )
+
+    def unexpected_selection(**kwargs):
+        raise AssertionError("Selection should be disabled by default.")
+
+    monkeypatch.setattr(
+        pipeline,
+        "select_expanded_contexts",
+        unexpected_selection,
+    )
+
+    def fake_assemble(**kwargs):
+        captured.update(kwargs)
+        return assembled
+
+    monkeypatch.setattr(
+        pipeline,
+        "assemble_expanded_contexts",
+        fake_assemble,
+    )
+
+    output = run_retrieval_pipeline(
+        db=object(),
+        query="What identification is required?",
+    )
+
+    assert output.expanded_contexts == (expanded,)
+    assert captured["expanded_contexts"] == [expanded]
+    assert output.assembled_context is assembled
+    assert output.timings.selection_ms >= 0
+
+
+def test_context_selection_runs_before_assembly_when_enabled(monkeypatch):
+    result = make_retrieval_result()
+    first = make_expanded_context(result)
+
+    second_result = make_retrieval_result()
+    second = make_expanded_context(second_result)
+
+    selected = (second,)
+    assembled = make_assembled_context()
+    selection_calls = {}
+    assembly_calls = {}
+
+    monkeypatch.setattr(
+        pipeline,
+        "search_hybrid_chunks",
+        lambda **kwargs: [result],
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "expand_retrieved_context",
+        lambda **kwargs: first,
+    )
+
+    def fake_select(query, expanded_contexts, *, max_context_chars):
+        selection_calls["query"] = query
+        selection_calls["expanded_contexts"] = expanded_contexts
+        selection_calls["max_context_chars"] = max_context_chars
+        return selected
+
+    monkeypatch.setattr(
+        pipeline,
+        "select_expanded_contexts",
+        fake_select,
+    )
+
+    def fake_assemble(**kwargs):
+        assembly_calls.update(kwargs)
+        return assembled
+
+    monkeypatch.setattr(
+        pipeline,
+        "assemble_expanded_contexts",
+        fake_assemble,
+    )
+
+    config = RetrievalPipelineConfig(
+        context_selection_enabled=True,
+        selection_max_context_chars=6000,
+    )
+
+    output = run_retrieval_pipeline(
+        db=object(),
+        query="  What identification is required?  ",
+        config=config,
+    )
+
+    assert selection_calls["query"] == "What identification is required?"
+    assert selection_calls["expanded_contexts"] == [first]
+    assert selection_calls["max_context_chars"] == 6000
+    assert assembly_calls["expanded_contexts"] == [second]
+    assert output.expanded_contexts == selected
+    assert output.assembled_context is assembled
+    assert output.timings.selection_ms >= 0
+
+
+def test_wraps_context_selection_failure(monkeypatch):
+    result = make_retrieval_result()
+
+    monkeypatch.setattr(
+        pipeline,
+        "search_hybrid_chunks",
+        lambda **kwargs: [result],
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "expand_retrieved_context",
+        lambda **kwargs: make_expanded_context(kwargs["result"]),
+    )
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("selection unavailable")
+
+    monkeypatch.setattr(
+        pipeline,
+        "select_expanded_contexts",
+        fail,
+    )
+
+    config = RetrievalPipelineConfig(
+        context_selection_enabled=True,
+    )
+
+    with pytest.raises(RetrievalPipelineError) as exc_info:
+        run_retrieval_pipeline(
+            db=object(),
+            query="credit requirements",
+            config=config,
+        )
+
+    assert exc_info.value.stage == "selection"
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"context_selection_enabled": 1},
+        {"context_selection_enabled": "true"},
+        {"selection_max_context_chars": 0},
+        {"selection_max_context_chars": -1},
+        {"selection_max_context_chars": True},
+    ],
+)
+def test_rejects_invalid_context_selection_configuration(kwargs):
+    with pytest.raises(ValueError):
+        RetrievalPipelineConfig(**kwargs)
