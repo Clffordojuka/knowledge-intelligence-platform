@@ -1,4 +1,6 @@
 ﻿
+import argparse
+
 from sqlalchemy import select
 
 from app.database.models import Chunk, Document
@@ -18,6 +20,37 @@ from app.vector_store.client import get_qdrant_client
 
 TARGET_IDS = {"aq016", "aq017"}
 PREFIX = "section_aware__"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Diagnose retrieval stages for aq016 and aq017 "
+            "using the selected retrieval configuration."
+        )
+    )
+    parser.add_argument(
+        "--retrieval-limit",
+        type=int,
+        default=10,
+        help=(
+            "Number of fused retrieval results passed to context expansion. "
+            "Defaults to 10. Candidate limit remains 20."
+        ),
+    )
+    parser.add_argument(
+        "--semantic-weight",
+        type=float,
+        default=1.0,
+        help="Semantic retrieval fusion weight. Defaults to 1.0.",
+    )
+    parser.add_argument(
+        "--bm25-weight",
+        type=float,
+        default=1.0,
+        help="BM25 retrieval fusion weight. Defaults to 1.0.",
+    )
+    return parser.parse_args()
 
 
 def normalize_text(value: str) -> str:
@@ -234,6 +267,7 @@ def diagnose_case(
     qdrant,
     document_by_filename,
     all_document_ids,
+    config: RetrievalPipelineConfig,
 ) -> None:
     print("\n" + "=" * 110)
     print(f"CASE {case.id}")
@@ -290,8 +324,6 @@ def diagnose_case(
     print_ranked_results("SEMANTIC TOP 20", semantic)
     print_ranked_results("BM25 TOP 20", bm25)
 
-    config = RetrievalPipelineConfig()
-
     print("\nPIPELINE CONFIGURATION")
     print(config)
 
@@ -336,6 +368,17 @@ def diagnose_case(
 
 
 def main() -> None:
+    args = parse_args()
+
+    try:
+        config = RetrievalPipelineConfig(
+            retrieval_limit=args.retrieval_limit,
+            semantic_weight=args.semantic_weight,
+            bm25_weight=args.bm25_weight,
+        )
+    except ValueError as exc:
+        raise SystemExit(f"Invalid retrieval configuration: {exc}") from exc
+
     dataset = load_answer_quality_dataset()
     cases = [case for case in dataset.cases if case.id in TARGET_IDS]
 
@@ -370,6 +413,15 @@ def main() -> None:
         embedder = get_embedding_service()
         qdrant = get_qdrant_client()
 
+        print("\n" + "=" * 110)
+        print("RETRIEVAL DIAGNOSTIC")
+        print("=" * 110)
+        print("Chunking strategy: section_aware")
+        print(f"Retrieval limit: {args.retrieval_limit}")
+        print(f"Semantic weight: {args.semantic_weight}")
+        print(f"BM25 weight: {args.bm25_weight}")
+        print(f"Retrieval configuration: {config}")
+
         for case in cases:
             diagnose_case(
                 case=case,
@@ -378,6 +430,7 @@ def main() -> None:
                 qdrant=qdrant,
                 document_by_filename=document_by_filename,
                 all_document_ids=all_document_ids,
+                config=config,
             )
 
     finally:

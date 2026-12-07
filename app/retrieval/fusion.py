@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from math import isfinite
 from uuid import UUID
@@ -27,13 +28,30 @@ class HybridSearchResult:
     section_title: str | None = None
 
 
+def _validate_positive_weight(value: float, name: str) -> None:
+    """Validate a finite, strictly positive retrieval-source weight."""
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{name} must be a finite positive number.")
+
+
 def reciprocal_rank_fusion(
     semantic_results: list[SearchResult],
     bm25_results: list[BM25SearchResult],
     k: int = 60,
     limit: int = 10,
+    semantic_weight: float = 1.0,
+    bm25_weight: float = 1.0,
 ) -> list[HybridSearchResult]:
-    """Combine semantic and BM25 rankings using RRF."""
+    """Combine semantic and BM25 rankings using weighted RRF.
+
+    Both source weights default to 1.0, preserving standard RRF behavior.
+    """
 
     if not isinstance(semantic_results, list):
         raise ValueError("Semantic results must be a list.")
@@ -47,14 +65,17 @@ def reciprocal_rank_fusion(
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
         raise ValueError("Result limit must be a positive integer.")
 
+    _validate_positive_weight(semantic_weight, "Semantic weight")
+    _validate_positive_weight(bm25_weight, "BM25 weight")
+
     fused = {}
 
     rankings = [
-        ("semantic", semantic_results),
-        ("bm25", bm25_results),
+        ("semantic", semantic_results, semantic_weight),
+        ("bm25", bm25_results, bm25_weight),
     ]
 
-    for retrieval_type, results in rankings:
+    for retrieval_type, results, weight in rankings:
         seen_chunk_ids = set()
 
         for rank, result in enumerate(results, start=1):
@@ -65,7 +86,9 @@ def reciprocal_rank_fusion(
                 raise FusionError("Unsupported retrieval result type.")
 
             if result.chunk_id in seen_chunk_ids:
-                raise FusionError("A retrieval ranking contains duplicate chunk IDs.")
+                raise FusionError(
+                    "A retrieval ranking contains duplicate chunk IDs."
+                )
 
             seen_chunk_ids.add(result.chunk_id)
 
@@ -90,7 +113,9 @@ def reciprocal_rank_fusion(
                 or existing.chunk_index != result.chunk_index
                 or existing.content != result.content
             ):
-                raise FusionError("Conflicting metadata for the same chunk ID.")
+                raise FusionError(
+                    "Conflicting metadata for the same chunk ID."
+                )
 
             incoming_title = getattr(result, "section_title", None)
             existing_title = entry["section_title"]
@@ -100,12 +125,14 @@ def reciprocal_rank_fusion(
                 and incoming_title is not None
                 and existing_title != incoming_title
             ):
-                raise FusionError("Conflicting section titles for the same chunk ID.")
+                raise FusionError(
+                    "Conflicting section titles for the same chunk ID."
+                )
 
             if existing_title is None and incoming_title is not None:
                 entry["section_title"] = incoming_title
 
-            entry["rrf_score"] += 1.0 / (k + rank)
+            entry["rrf_score"] += weight / (k + rank)
             entry[f"{retrieval_type}_score"] = float(result.score)
 
     ranked_entries = sorted(

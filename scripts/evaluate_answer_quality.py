@@ -7,14 +7,19 @@ from app.evaluation.answer_quality_evaluator import (
     run_answer_quality_evaluation,
 )
 
+DEFAULT_RETRIEVAL_LIMIT = 10
+DEFAULT_SEMANTIC_WEIGHT = 1.0
+DEFAULT_BM25_WEIGHT = 1.0
+
 
 def parse_arguments() -> argparse.Namespace:
     """Parse answer-quality evaluation command-line arguments."""
 
     parser = argparse.ArgumentParser(
         description=(
-            "Evaluate RAG answer quality. Defaults to a safe dry run; "
-            "live generation requires --run-live."
+            "Evaluate RAG answer quality using the configured retrieval "
+            "pipeline. Defaults to a safe dry run; live generation requires "
+            "--run-live."
         )
     )
 
@@ -31,6 +36,36 @@ def parse_arguments() -> argparse.Namespace:
         help=(
             "Select the indexed document collection: original character "
             "chunks or existing section-aware experimental copies."
+        ),
+    )
+
+    parser.add_argument(
+        "--retrieval-limit",
+        type=int,
+        default=DEFAULT_RETRIEVAL_LIMIT,
+        help=(
+            "Number of fused retrieval results passed to context expansion. "
+            "Defaults to 10. The current candidate limit is 20."
+        ),
+    )
+
+    parser.add_argument(
+        "--semantic-weight",
+        type=float,
+        default=DEFAULT_SEMANTIC_WEIGHT,
+        help=(
+            "Positive weight applied to semantic retrieval contributions "
+            "during reciprocal rank fusion. Defaults to 1.0."
+        ),
+    )
+
+    parser.add_argument(
+        "--bm25-weight",
+        type=float,
+        default=DEFAULT_BM25_WEIGHT,
+        help=(
+            "Positive weight applied to BM25 retrieval contributions "
+            "during reciprocal rank fusion. Defaults to 1.0."
         ),
     )
 
@@ -74,6 +109,9 @@ def main() -> None:
         "limit": args.limit,
         "case_ids": case_ids,
         "chunking_strategy": args.chunking_strategy,
+        "retrieval_limit": args.retrieval_limit,
+        "semantic_weight": args.semantic_weight,
+        "bm25_weight": args.bm25_weight,
     }
 
     if args.output:

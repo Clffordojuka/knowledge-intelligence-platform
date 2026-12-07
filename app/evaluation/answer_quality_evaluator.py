@@ -1,15 +1,20 @@
 
 import hashlib
 import json
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, median
 from time import perf_counter
 from uuid import UUID
 
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_rag_service
+from app.database.dependencies import get_db
 from app.database.models import Chunk, Document
 from app.database.session import SessionLocal
 from app.evaluation.answer_quality_dataset import (
@@ -18,8 +23,16 @@ from app.evaluation.answer_quality_dataset import (
     load_answer_quality_dataset,
 )
 from app.evaluation.answer_quality_metrics import evaluate_answer_case
+from app.generation.dependencies import get_generation_service
+from app.generation.rag_service import RAGService
 from app.generation.schemas import QuestionAnswerResponse
+from app.generation.service import GenerationService
 from app.main import app as fastapi_app
+from app.retrieval.pipeline import (
+    RetrievalPipelineConfig,
+    RetrievalPipelineResult,
+    run_retrieval_pipeline,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVALUATION_DIR = PROJECT_ROOT / "data" / "evaluation"
@@ -447,6 +460,88 @@ def _execute_case(
     }
 
 
+def _serialize_retrieval_diagnostics(
+    result: RetrievalPipelineResult,
+) -> dict:
+    """
+    Convert a retrieval pipeline result into diagnostic JSON data.
+
+    The complete stage outputs are retained so that retrieval, expansion,
+    and context-assembly behavior can be inspected independently.
+    """
+
+    return {
+        "query": result.query,
+        "retrieved_chunks": [
+            asdict(chunk)
+            for chunk in result.retrieved_chunks
+        ],
+        "expanded_contexts": [
+            asdict(context)
+            for context in result.expanded_contexts
+        ],
+        "assembled_context": asdict(result.assembled_context),
+        "timings": asdict(result.timings),
+    }
+
+
+def _write_retrieval_diagnostics(
+    *,
+    destination: Path,
+    dataset: AnswerQualityDataset,
+    chunking_strategy: str,
+    pipeline_config: RetrievalPipelineConfig,
+    retrieval_diagnostics: dict[str, list[dict]],
+) -> None:
+    """Write retrieval-stage diagnostics independently of the quality report."""
+
+    diagnostic_report = {
+        "experiment": {
+            "name": "Answer-quality retrieval diagnostics",
+            "method": (
+                "Evaluation-only observation of the retrieval pipeline "
+                "during live requests through POST /questions/ask."
+            ),
+            "dataset_name": dataset.dataset_name,
+            "dataset_version": dataset.version,
+            "chunking_strategy": chunking_strategy,
+            "retrieval_config": asdict(pipeline_config),
+            "case_count": len(retrieval_diagnostics),
+            "capture_count": sum(
+                len(captures)
+                for captures in retrieval_diagnostics.values()
+            ),
+            "generated_at": datetime.now(UTC).isoformat(),
+            "notes": [
+                (
+                    "Retrieved chunks represent the hybrid retrieval "
+                    "pipeline output."
+                ),
+                (
+                    "Expanded contexts represent the context expansion "
+                    "stage output."
+                ),
+                (
+                    "Assembled context represents the context assembly "
+                    "stage output."
+                ),
+                (
+                    "These diagnostics capture pipeline outputs. They do "
+                    "not independently establish semantic relevance or "
+                    "whether generated claims are faithful to the evidence."
+                ),
+            ],
+        },
+        "diagnostics_by_case": retrieval_diagnostics,
+    }
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(
+        json.dumps(diagnostic_report, indent=2, default=str),
+        encoding="utf-8",
+    )
+
+
 def build_evaluation_plan(
     *,
     dataset: AnswerQualityDataset,
@@ -494,13 +589,26 @@ def run_answer_quality_evaluation(
     limit: int | None = None,
     case_ids: tuple[str, ...] | None = None,
     output_path: Path | str | None = None,
+    retrieval_diagnostics_output_path: Path | str | None = None,
     chunking_strategy: str = "original",
+    retrieval_limit: int = 10,
+    semantic_weight: float = 1.0,
+    bm25_weight: float = 1.0,
 ) -> dict:
     """
     Run answer-quality evaluation through the public FastAPI endpoint.
 
     Dry-run is the default and never initializes the generation provider.
     Live requests require an explicit dry_run=False argument.
+
+    The retrieval limit and hybrid retrieval weights are configurable.
+    All other retrieval pipeline settings retain their
+    RetrievalPipelineConfig defaults.
+
+    Retrieval diagnostics are optional. When requested, the evaluator
+    captures retrieved chunks, expanded contexts, assembled context, and
+    pipeline timings in a separate JSON file. The retrieval result itself
+    is returned unchanged to the RAG service.
     """
 
     if not isinstance(dry_run, bool):
@@ -510,6 +618,25 @@ def run_answer_quality_evaluation(
         raise AnswerQualityEvaluationError(
             "chunking_strategy must be 'original' or 'section_aware'."
         )
+
+    if (
+        retrieval_diagnostics_output_path is not None
+        and not str(retrieval_diagnostics_output_path).strip()
+    ):
+        raise AnswerQualityEvaluationError(
+            "retrieval_diagnostics_output_path cannot be empty."
+        )
+
+    try:
+        pipeline_config = RetrievalPipelineConfig(
+            retrieval_limit=retrieval_limit,
+            semantic_weight=semantic_weight,
+            bm25_weight=bm25_weight,
+        )
+    except ValueError as exc:
+        raise AnswerQualityEvaluationError(
+            f"Invalid retrieval configuration: {exc}"
+        ) from exc
 
     dataset = load_answer_quality_dataset()
     selected_cases = select_cases(
@@ -538,6 +665,13 @@ def run_answer_quality_evaluation(
         chunking_strategy=chunking_strategy,
     )
 
+    plan["retrieval_config"] = asdict(pipeline_config)
+
+    if retrieval_diagnostics_output_path is not None:
+        plan["retrieval_diagnostics_output"] = str(
+            Path(retrieval_diagnostics_output_path)
+        )
+
     if dry_run:
         print("\n" + "=" * 70)
         print("KNOWLEDGE INTELLIGENCE PLATFORM")
@@ -546,9 +680,19 @@ def run_answer_quality_evaluation(
         print(f"\nDataset: {dataset.dataset_name}")
         print(f"Version: {dataset.version}")
         print(f"Chunking strategy: {chunking_strategy}")
+        print(f"Retrieval limit: {pipeline_config.retrieval_limit}")
+        print(f"Semantic weight: {pipeline_config.semantic_weight}")
+        print(f"BM25 weight: {pipeline_config.bm25_weight}")
+        print(f"Retrieval configuration: {plan['retrieval_config']}")
         print(f"Total dataset cases: {len(dataset.cases)}")
         print(f"Selected cases: {len(selected_cases)}")
         print(f"Indexed benchmark documents: {len(document_ids)}")
+
+        if retrieval_diagnostics_output_path is not None:
+            print(
+                "Retrieval diagnostics output (not written during dry-run): "
+                f"{retrieval_diagnostics_output_path}"
+            )
 
         print("\nSelected behavior counts:")
         for behavior, count in sorted(plan["behavior_counts"].items()):
@@ -566,52 +710,148 @@ def run_answer_quality_evaluation(
     case_results = []
     latencies = []
 
+    # Retrieval diagnostics are collected only when explicitly requested.
+    retrieval_diagnostics: dict[str, list[dict]] = {}
+    active_case_id: str | None = None
+
+    diagnostics_destination = (
+        Path(retrieval_diagnostics_output_path)
+        if retrieval_diagnostics_output_path is not None
+        else None
+    )
+
     print("\n" + "=" * 70)
     print("KNOWLEDGE INTELLIGENCE PLATFORM")
     print("ANSWER-QUALITY EVALUATION - LIVE RUN")
     print("=" * 70)
     print(f"\nDataset: {dataset.dataset_name} v{dataset.version}")
     print(f"Chunking strategy: {chunking_strategy}")
+    print(f"Retrieval limit: {pipeline_config.retrieval_limit}")
+    print(f"Semantic weight: {pipeline_config.semantic_weight}")
+    print(f"BM25 weight: {pipeline_config.bm25_weight}")
+    print(f"Retrieval configuration: {asdict(pipeline_config)}")
     print(f"Cases selected: {len(selected_cases)}")
     print("Sending requests through POST /questions/ask")
 
-    # One TestClient context initializes the application-scoped provider once.
-    with TestClient(fastapi_app) as client:
-        for index, case in enumerate(selected_cases, start=1):
-            print(
-                f"\nEvaluating case {index}/{len(selected_cases)}: {case.id}"
+    if diagnostics_destination is not None:
+        print(
+            "Retrieval diagnostics enabled: "
+            f"{diagnostics_destination}"
+        )
+
+    # Preserve any existing override so the evaluator does not leak
+    # configuration into other tests or application requests.
+    had_previous_override = (
+        get_rag_service in fastapi_app.dependency_overrides
+    )
+    previous_override = fastapi_app.dependency_overrides.get(
+        get_rag_service
+    )
+
+    def capture_retrieval(
+        *args,
+        **kwargs,
+    ) -> RetrievalPipelineResult:
+        """Capture retrieval-stage outputs and return the original result."""
+
+        result = run_retrieval_pipeline(*args, **kwargs)
+
+        if diagnostics_destination is not None:
+            if active_case_id is None:
+                raise AnswerQualityEvaluationError(
+                    "Cannot associate retrieval diagnostics with an "
+                    "evaluation case because no active case ID is set."
+                )
+
+            retrieval_diagnostics.setdefault(
+                active_case_id,
+                [],
+            ).append(
+                _serialize_retrieval_diagnostics(result)
             )
 
-            if chunking_strategy == "original":
-                result = _execute_case(
-                    client=client,
-                    case=case,
-                    document_ids=list(document_ids.values()),
-                )
-            else:
-                result = _execute_case(
-                    client=client,
-                    case=case,
-                    document_ids=list(document_ids.values()),
-                    source_filename_mapping=source_filename_mapping,
-                )
+        return result
 
-            case_results.append(result)
-            latencies.append(result["latency_ms"])
+    def evaluation_rag_service(
+        db: Session = Depends(get_db),
+        generation_service: GenerationService = Depends(
+            get_generation_service
+        ),
+    ) -> RAGService:
+        """Build the evaluation RAG service with its selected config."""
 
-            behavior_score = result["metrics"]["behavior_correct"]
-            behavior_label = (
-                "not assessable"
-                if behavior_score is None
-                else "correct"
-                if behavior_score
-                else "incorrect"
+        if diagnostics_destination is not None:
+            return RAGService(
+                db=db,
+                generation_service=generation_service,
+                pipeline_config=pipeline_config,
+                retrieval_runner=capture_retrieval,
             )
 
-            print(
-                f"  Status: {result['actual_status']} | "
-                f"Behavior: {behavior_label} | "
-                f"Latency: {result['latency_ms']:.2f} ms"
+        return RAGService(
+            db=db,
+            generation_service=generation_service,
+            pipeline_config=pipeline_config,
+        )
+
+    fastapi_app.dependency_overrides[
+        get_rag_service
+    ] = evaluation_rag_service
+
+    try:
+        # One TestClient context initializes the application-scoped
+        # generation provider once.
+        with TestClient(fastapi_app) as client:
+            for index, case in enumerate(selected_cases, start=1):
+                print(
+                    f"\nEvaluating case {index}/{len(selected_cases)}: "
+                    f"{case.id}"
+                )
+
+                active_case_id = case.id
+
+                if chunking_strategy == "original":
+                    result = _execute_case(
+                        client=client,
+                        case=case,
+                        document_ids=list(document_ids.values()),
+                    )
+                else:
+                    result = _execute_case(
+                        client=client,
+                        case=case,
+                        document_ids=list(document_ids.values()),
+                        source_filename_mapping=source_filename_mapping,
+                    )
+
+                case_results.append(result)
+                latencies.append(result["latency_ms"])
+
+                behavior_score = result["metrics"]["behavior_correct"]
+                behavior_label = (
+                    "not assessable"
+                    if behavior_score is None
+                    else "correct"
+                    if behavior_score
+                    else "incorrect"
+                )
+
+                print(
+                    f"  Status: {result['actual_status']} | "
+                    f"Behavior: {behavior_label} | "
+                    f"Latency: {result['latency_ms']:.2f} ms"
+                )
+
+                active_case_id = None
+    finally:
+        if had_previous_override:
+            fastapi_app.dependency_overrides[
+                get_rag_service
+            ] = previous_override
+        else:
+            fastapi_app.dependency_overrides.pop(
+                get_rag_service,
+                None,
             )
 
     report = {
@@ -621,6 +861,7 @@ def run_answer_quality_evaluation(
             "dataset_name": dataset.dataset_name,
             "dataset_version": dataset.version,
             "chunking_strategy": chunking_strategy,
+            "retrieval_config": asdict(pipeline_config),
             "case_count": len(case_results),
             "corpus_document_count": len(document_ids),
             "generated_at": datetime.now(UTC).isoformat(),
@@ -737,12 +978,24 @@ def run_answer_quality_evaluation(
         encoding="utf-8",
     )
 
+    if diagnostics_destination is not None:
+        _write_retrieval_diagnostics(
+            destination=diagnostics_destination,
+            dataset=dataset,
+            chunking_strategy=chunking_strategy,
+            pipeline_config=pipeline_config,
+            retrieval_diagnostics=retrieval_diagnostics,
+        )
+
     overall = report["aggregate_metrics"]["overall"]
 
     print("\n" + "=" * 70)
     print("ANSWER-QUALITY EVALUATION SUMMARY")
     print("=" * 70)
     print(f"Chunking strategy: {chunking_strategy}")
+    print(f"Retrieval limit: {pipeline_config.retrieval_limit}")
+    print(f"Semantic weight: {pipeline_config.semantic_weight}")
+    print(f"BM25 weight: {pipeline_config.bm25_weight}")
     print(f"Behavior accuracy: {overall['behavior_accuracy']}")
     print(
         "Assessable cases: "
@@ -764,5 +1017,11 @@ def run_answer_quality_evaluation(
         f"{report['operational_metrics']['request_latency']['mean_ms']} ms"
     )
     print(f"\nResults saved to: {destination.resolve()}")
+
+    if diagnostics_destination is not None:
+        print(
+            "Retrieval diagnostics saved to: "
+            f"{diagnostics_destination.resolve()}"
+        )
 
     return report

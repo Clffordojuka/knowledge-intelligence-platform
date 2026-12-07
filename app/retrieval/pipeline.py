@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass
+from math import isfinite
 from time import perf_counter
 from typing import Literal
 from uuid import UUID
@@ -46,12 +47,24 @@ def _validate_non_negative_integer(value: int, name: str) -> None:
         raise ValueError(f"{name} must be a non-negative integer.")
 
 
+def _validate_positive_weight(value: float, name: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{name} must be a finite positive number.")
+
+
 @dataclass(frozen=True)
 class RetrievalPipelineConfig:
     """Configuration for retrieval, expansion, selection, and assembly."""
 
     retrieval_limit: int = 10
     candidate_limit: int | None = 20
+    semantic_weight: float = 1.0
+    bm25_weight: float = 1.0
     rerank: bool = False
 
     expand_context: bool = True
@@ -81,6 +94,15 @@ class RetrievalPipelineConfig:
                 raise ValueError(
                     "candidate_limit must be greater than or equal to retrieval_limit."
                 )
+
+        _validate_positive_weight(
+            self.semantic_weight,
+            "semantic_weight",
+        )
+        _validate_positive_weight(
+            self.bm25_weight,
+            "bm25_weight",
+        )
 
         if not isinstance(self.rerank, bool):
             raise ValueError("rerank must be a boolean.")
@@ -116,7 +138,6 @@ class RetrievalPipelineConfig:
             self.max_overlap_chars,
             "max_overlap_chars",
         )
-
 
 
 @dataclass(frozen=True)
@@ -187,6 +208,8 @@ def run_retrieval_pipeline(
             embedding_service=embedding_service,
             rerank=config.rerank,
             reranker=reranker,
+            semantic_weight=config.semantic_weight,
+            bm25_weight=config.bm25_weight,
         )
     except Exception as exc:
         raise RetrievalPipelineError(

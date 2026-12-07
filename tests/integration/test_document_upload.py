@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -233,7 +234,9 @@ def test_upload_indexing_status(client, db_session, monkeypatch):
         document.indexing_status = "completed"
         db.commit()
 
-        chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id)).all()
+        chunks = db.scalars(
+            select(Chunk).where(Chunk.document_id == document_id)
+        ).all()
 
         return SimpleNamespace(
             document_id=document_id,

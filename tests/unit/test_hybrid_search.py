@@ -1,3 +1,4 @@
+
 from uuid import UUID, uuid4
 
 import pytest
@@ -755,3 +756,124 @@ def test_hybrid_search_preserves_section_metadata(monkeypatch):
 
     assert len(results) == 1
     assert results[0].section_title == section_title
+
+
+def test_hybrid_search_forwards_default_weights_to_fusion(monkeypatch):
+    captured = {}
+
+    def fake_fusion(**kwargs):
+        captured["semantic_weight"] = kwargs["semantic_weight"]
+        captured["bm25_weight"] = kwargs["bm25_weight"]
+        return []
+
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_similar_chunks",
+        lambda **kwargs: [],
+    )
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_bm25",
+        lambda **kwargs: [],
+    )
+    monkeypatch.setattr(
+        hybrid_search,
+        "reciprocal_rank_fusion",
+        fake_fusion,
+    )
+
+    search_hybrid_chunks(
+        db=object(),
+        query="credit policy",
+    )
+
+    assert captured["semantic_weight"] == 1.0
+    assert captured["bm25_weight"] == 1.0
+
+
+def test_hybrid_search_forwards_custom_weights_to_fusion(monkeypatch):
+    captured = {}
+
+    def fake_fusion(**kwargs):
+        captured["semantic_weight"] = kwargs["semantic_weight"]
+        captured["bm25_weight"] = kwargs["bm25_weight"]
+        return []
+
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_similar_chunks",
+        lambda **kwargs: [],
+    )
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_bm25",
+        lambda **kwargs: [],
+    )
+    monkeypatch.setattr(
+        hybrid_search,
+        "reciprocal_rank_fusion",
+        fake_fusion,
+    )
+
+    search_hybrid_chunks(
+        db=object(),
+        query="credit policy",
+        semantic_weight=2.0,
+        bm25_weight=0.5,
+    )
+
+    assert captured["semantic_weight"] == 2.0
+    assert captured["bm25_weight"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("weight_name", "weight"),
+    [
+        ("semantic_weight", 0),
+        ("semantic_weight", -1),
+        ("semantic_weight", float("nan")),
+        ("semantic_weight", float("inf")),
+        ("semantic_weight", float("-inf")),
+        ("semantic_weight", True),
+        ("semantic_weight", "2.0"),
+        ("bm25_weight", 0),
+        ("bm25_weight", -1),
+        ("bm25_weight", float("nan")),
+        ("bm25_weight", float("inf")),
+        ("bm25_weight", float("-inf")),
+        ("bm25_weight", True),
+        ("bm25_weight", "2.0"),
+    ],
+)
+def test_hybrid_search_rejects_invalid_weights_before_retrieval(
+    monkeypatch,
+    weight_name,
+    weight,
+):
+    def unexpected_retrieval(**kwargs):
+        pytest.fail("Retrieval must not run with invalid source weights.")
+
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_similar_chunks",
+        unexpected_retrieval,
+    )
+    monkeypatch.setattr(
+        hybrid_search,
+        "search_bm25",
+        unexpected_retrieval,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "Semantic weight"
+            if weight_name == "semantic_weight"
+            else "BM25 weight"
+        ),
+    ):
+        search_hybrid_chunks(
+            db=object(),
+            query="credit policy",
+            **{weight_name: weight},
+        )

@@ -1,4 +1,5 @@
-from uuid import uuid4
+
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -503,3 +504,128 @@ def test_fusion_rejects_conflicting_section_titles():
 
     with pytest.raises(FusionError, match="Conflicting section titles"):
         reciprocal_rank_fusion(semantic, bm25)
+
+
+def test_fusion_uses_default_equal_source_weights():
+    chunk_id = uuid4()
+    document_id = uuid4()
+
+    semantic = [
+        make_semantic_result(
+            chunk_id=chunk_id,
+            document_id=document_id,
+        )
+    ]
+    bm25 = [
+        make_bm25_result(
+            chunk_id=chunk_id,
+            document_id=document_id,
+        )
+    ]
+
+    results = reciprocal_rank_fusion(semantic, bm25)
+
+    assert len(results) == 1
+    assert results[0].rrf_score == pytest.approx(2 / 61)
+
+
+def test_fusion_applies_semantic_weight():
+    semantic = [make_semantic_result()]
+
+    results = reciprocal_rank_fusion(
+        semantic,
+        [],
+        semantic_weight=2.0,
+    )
+
+    assert results[0].rrf_score == pytest.approx(2 / 61)
+
+
+def test_fusion_applies_bm25_weight():
+    bm25 = [make_bm25_result()]
+
+    results = reciprocal_rank_fusion(
+        [],
+        bm25,
+        bm25_weight=2.0,
+    )
+
+    assert results[0].rrf_score == pytest.approx(2 / 61)
+
+
+def test_fusion_weights_change_candidate_order():
+    document_id = uuid4()
+
+    # Deterministic IDs make the default equal-score tie predictable.
+    bm25_id = UUID(int=1)
+    semantic_id = UUID(int=2)
+
+    semantic = [
+        make_semantic_result(
+            chunk_id=semantic_id,
+            document_id=document_id,
+        )
+    ]
+    bm25 = [
+        make_bm25_result(
+            chunk_id=bm25_id,
+            document_id=document_id,
+        )
+    ]
+
+    default_results = reciprocal_rank_fusion(
+        semantic_results=semantic,
+        bm25_results=bm25,
+    )
+
+    weighted_results = reciprocal_rank_fusion(
+        semantic_results=semantic,
+        bm25_results=bm25,
+        semantic_weight=2.0,
+        bm25_weight=1.0,
+    )
+
+    assert default_results[0].chunk_id == bm25_id
+    assert weighted_results[0].chunk_id == semantic_id
+
+
+@pytest.mark.parametrize(
+    "weight",
+    [
+        0,
+        -1,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        True,
+        "2.0",
+    ],
+)
+def test_fusion_rejects_invalid_semantic_weight(weight):
+    with pytest.raises(ValueError, match="Semantic weight"):
+        reciprocal_rank_fusion(
+            [],
+            [],
+            semantic_weight=weight,
+        )
+
+
+@pytest.mark.parametrize(
+    "weight",
+    [
+        0,
+        -1,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        True,
+        "2.0",
+    ],
+)
+def test_fusion_rejects_invalid_bm25_weight(weight):
+    with pytest.raises(ValueError, match="BM25 weight"):
+        reciprocal_rank_fusion(
+            [],
+            [],
+            bm25_weight=weight,
+        )

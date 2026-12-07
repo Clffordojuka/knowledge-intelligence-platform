@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -103,7 +104,9 @@ def index_document(
         embeddings = embedding_service.embed_texts(embedding_texts)
 
         if len(embeddings) != len(chunks):
-            raise IndexingError("Embedding count does not match the number of chunks.")
+            raise IndexingError(
+                "Embedding count does not match the number of chunks."
+            )
 
         points = []
 
@@ -162,4 +165,6 @@ def index_document(
         if isinstance(exc, IndexingError):
             raise
 
-        raise IndexingError(f"Failed to index document '{document_id}'.") from exc
+        raise IndexingError(
+            f"Failed to index document '{document_id}'."
+        ) from exc

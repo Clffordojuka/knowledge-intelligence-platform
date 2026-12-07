@@ -1,0 +1,1135 @@
+{
+  "experiment": {
+    "name": "Answer-quality retrieval diagnostics",
+    "method": "Evaluation-only observation of the retrieval pipeline during live requests through POST /questions/ask.",
+    "dataset_name": "knowledge_intelligence_answer_quality",
+    "dataset_version": "1.0",
+    "chunking_strategy": "section_aware",
+    "retrieval_config": {
+      "retrieval_limit": 10,
+      "candidate_limit": 20,
+      "semantic_weight": 2.0,
+      "bm25_weight": 0.5,
+      "rerank": false,
+      "expand_context": true,
+      "expansion_before": 1,
+      "expansion_after": 1,
+      "max_expanded_context_chars": 4000,
+      "context_selection_enabled": false,
+      "selection_max_context_chars": 8000,
+      "max_context_chars": 12000,
+      "max_overlap_chars": 1000
+    },
+    "case_count": 2,
+    "capture_count": 2,
+    "generated_at": "2026-12-07T12:02:59.365356+00:00",
+    "notes": [
+      "Retrieved chunks represent the hybrid retrieval pipeline output.",
+      "Expanded contexts represent the context expansion stage output.",
+      "Assembled context represents the context assembly stage output.",
+      "These diagnostics capture pipeline outputs. They do not independently establish semantic relevance or whether generated claims are faithful to the evidence."
+    ]
+  },
+  "diagnostics_by_case": {
+    "aq016": [
+      {
+        "query": "How do the credit and compliance policies describe the records needed to support and reconstruct a lending decision?",
+        "retrieved_chunks": [
+          {
+            "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+            "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+            "chunk_index": 2,
+            "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+            "filename": "section_aware__compliance_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.04098360655737705,
+            "semantic_score": 0.7804867,
+            "bm25_score": 8.672608034085105,
+            "section_title": "3. Auditability"
+          },
+          {
+            "chunk_id": "85a112dd-0141-4188-aca6-1f21749f1fca",
+            "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+            "chunk_index": 0,
+            "content": "COMPLIANCE AND RECORDKEEPING POLICY\n\n1. Customer Due Diligence\nThe institution must perform customer due diligence before establishing\na lending relationship. Customer identity and relevant customer information\nmust be verified in accordance with applicable compliance requirements.",
+            "filename": "section_aware__compliance_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.04032258064516129,
+            "semantic_score": 0.75993085,
+            "bm25_score": 8.587040468608363,
+            "section_title": "1. Customer Due Diligence"
+          },
+          {
+            "chunk_id": "a6838028-e794-4b70-8a93-a12b3b8b5b88",
+            "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+            "chunk_index": 2,
+            "content": "3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk.",
+            "filename": "section_aware__credit_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.0385027885027885,
+            "semantic_score": 0.7541753,
+            "bm25_score": 2.909209451486874,
+            "section_title": "3. Credit History Review"
+          },
+          {
+            "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+            "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+            "chunk_index": 0,
+            "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+            "filename": "section_aware__risk_management_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03834498834498835,
+            "semantic_score": 0.7398844,
+            "bm25_score": 4.872189164879537,
+            "section_title": "1. Risk Identification"
+          },
+          {
+            "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+            "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+            "chunk_index": 0,
+            "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+            "filename": "section_aware__credit_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03809931506849315,
+            "semantic_score": 0.7422902,
+            "bm25_score": 3.148384659826048,
+            "section_title": "1. Borrower Eligibility"
+          },
+          {
+            "chunk_id": "679e17d7-ac36-4422-98ee-3fb9c1aaa903",
+            "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+            "chunk_index": 3,
+            "content": "4. Credit Approval\nApplications meeting the eligibility, repayment capacity, and credit-history\nrequirements may proceed through the standard approval workflow. Exceptions\nmust follow the institution's designated escalation and approval procedures.",
+            "filename": "section_aware__credit_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.037549407114624504,
+            "semantic_score": 0.696378,
+            "bm25_score": 4.084250513785255,
+            "section_title": "4. Credit Approval"
+          },
+          {
+            "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 4,
+            "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03687445127304653,
+            "semantic_score": 0.68985367,
+            "bm25_score": 4.507780859512437,
+            "section_title": "5. Record Retention"
+          },
+          {
+            "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 3,
+            "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03592436974789916,
+            "semantic_score": 0.67382723,
+            "bm25_score": 4.466320557004604,
+            "section_title": "4. Loan Disbursement"
+          },
+          {
+            "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 2,
+            "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.035235507246376814,
+            "semantic_score": 0.688029,
+            "bm25_score": 2.073521113254972,
+            "section_title": "3. Application Processing"
+          },
+          {
+            "chunk_id": "4d1c3634-5048-4d1f-9a4c-857380dfc068",
+            "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+            "chunk_index": 4,
+            "content": "5. Compliance Monitoring\nCompliance personnel must periodically assess adherence to internal\nprocedures and applicable regulatory obligations. Material compliance\nfindings must be documented and escalated through the appropriate channels.",
+            "filename": "section_aware__compliance_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03460317460317461,
+            "semantic_score": 0.6286791,
+            "bm25_score": 7.584698029699322,
+            "section_title": "5. Compliance Monitoring"
+          }
+        ],
+        "expanded_contexts": [
+          {
+            "retrieval_result": {
+              "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "chunk_index": 2,
+              "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+              "filename": "section_aware__compliance_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.04098360655737705,
+              "semantic_score": 0.7804867,
+              "bm25_score": 8.672608034085105,
+              "section_title": "3. Auditability"
+            },
+            "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+            "chunk_ids": [
+              "83e4e60e-e06b-489e-94ab-16bc5cbb4875"
+            ],
+            "section_title": "3. Auditability"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "85a112dd-0141-4188-aca6-1f21749f1fca",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "chunk_index": 0,
+              "content": "COMPLIANCE AND RECORDKEEPING POLICY\n\n1. Customer Due Diligence\nThe institution must perform customer due diligence before establishing\na lending relationship. Customer identity and relevant customer information\nmust be verified in accordance with applicable compliance requirements.",
+              "filename": "section_aware__compliance_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.04032258064516129,
+              "semantic_score": 0.75993085,
+              "bm25_score": 8.587040468608363,
+              "section_title": "1. Customer Due Diligence"
+            },
+            "content": "COMPLIANCE AND RECORDKEEPING POLICY\n\n1. Customer Due Diligence\nThe institution must perform customer due diligence before establishing\na lending relationship. Customer identity and relevant customer information\nmust be verified in accordance with applicable compliance requirements.",
+            "chunk_ids": [
+              "85a112dd-0141-4188-aca6-1f21749f1fca"
+            ],
+            "section_title": "1. Customer Due Diligence"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "a6838028-e794-4b70-8a93-a12b3b8b5b88",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "chunk_index": 2,
+              "content": "3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk.",
+              "filename": "section_aware__credit_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.0385027885027885,
+              "semantic_score": 0.7541753,
+              "bm25_score": 2.909209451486874,
+              "section_title": "3. Credit History Review"
+            },
+            "content": "3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk.",
+            "chunk_ids": [
+              "a6838028-e794-4b70-8a93-a12b3b8b5b88"
+            ],
+            "section_title": "3. Credit History Review"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "chunk_index": 0,
+              "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+              "filename": "section_aware__risk_management_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03834498834498835,
+              "semantic_score": 0.7398844,
+              "bm25_score": 4.872189164879537,
+              "section_title": "1. Risk Identification"
+            },
+            "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+            "chunk_ids": [
+              "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb"
+            ],
+            "section_title": "1. Risk Identification"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "chunk_index": 0,
+              "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+              "filename": "section_aware__credit_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03809931506849315,
+              "semantic_score": 0.7422902,
+              "bm25_score": 3.148384659826048,
+              "section_title": "1. Borrower Eligibility"
+            },
+            "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+            "chunk_ids": [
+              "eb884060-a99d-47f0-9108-5b22d677be1a"
+            ],
+            "section_title": "1. Borrower Eligibility"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "679e17d7-ac36-4422-98ee-3fb9c1aaa903",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "chunk_index": 3,
+              "content": "4. Credit Approval\nApplications meeting the eligibility, repayment capacity, and credit-history\nrequirements may proceed through the standard approval workflow. Exceptions\nmust follow the institution's designated escalation and approval procedures.",
+              "filename": "section_aware__credit_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.037549407114624504,
+              "semantic_score": 0.696378,
+              "bm25_score": 4.084250513785255,
+              "section_title": "4. Credit Approval"
+            },
+            "content": "4. Credit Approval\nApplications meeting the eligibility, repayment capacity, and credit-history\nrequirements may proceed through the standard approval workflow. Exceptions\nmust follow the institution's designated escalation and approval procedures.",
+            "chunk_ids": [
+              "679e17d7-ac36-4422-98ee-3fb9c1aaa903"
+            ],
+            "section_title": "4. Credit Approval"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 4,
+              "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03687445127304653,
+              "semantic_score": 0.68985367,
+              "bm25_score": 4.507780859512437,
+              "section_title": "5. Record Retention"
+            },
+            "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+            "chunk_ids": [
+              "f2da879c-5a18-4dd5-88dd-34fd47b65bb4"
+            ],
+            "section_title": "5. Record Retention"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 3,
+              "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03592436974789916,
+              "semantic_score": 0.67382723,
+              "bm25_score": 4.466320557004604,
+              "section_title": "4. Loan Disbursement"
+            },
+            "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+            "chunk_ids": [
+              "0205f47b-9108-4b9c-94c6-d5c69b55503e"
+            ],
+            "section_title": "4. Loan Disbursement"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 2,
+              "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.035235507246376814,
+              "semantic_score": 0.688029,
+              "bm25_score": 2.073521113254972,
+              "section_title": "3. Application Processing"
+            },
+            "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+            "chunk_ids": [
+              "39f9817d-3428-4eee-a6ab-efee13376c16"
+            ],
+            "section_title": "3. Application Processing"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "4d1c3634-5048-4d1f-9a4c-857380dfc068",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "chunk_index": 4,
+              "content": "5. Compliance Monitoring\nCompliance personnel must periodically assess adherence to internal\nprocedures and applicable regulatory obligations. Material compliance\nfindings must be documented and escalated through the appropriate channels.",
+              "filename": "section_aware__compliance_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03460317460317461,
+              "semantic_score": 0.6286791,
+              "bm25_score": 7.584698029699322,
+              "section_title": "5. Compliance Monitoring"
+            },
+            "content": "5. Compliance Monitoring\nCompliance personnel must periodically assess adherence to internal\nprocedures and applicable regulatory obligations. Material compliance\nfindings must be documented and escalated through the appropriate channels.",
+            "chunk_ids": [
+              "4d1c3634-5048-4d1f-9a4c-857380dfc068"
+            ],
+            "section_title": "5. Compliance Monitoring"
+          }
+        ],
+        "assembled_context": {
+          "content": "Document: section_aware__compliance_policy.txt\nSection: 3. Auditability\n\n3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.\n\nDocument: section_aware__compliance_policy.txt\nSection: 1. Customer Due Diligence\n\nCOMPLIANCE AND RECORDKEEPING POLICY\n\n1. Customer Due Diligence\nThe institution must perform customer due diligence before establishing\na lending relationship. Customer identity and relevant customer information\nmust be verified in accordance with applicable compliance requirements.\n\nDocument: section_aware__credit_policy.txt\nSection: 3. Credit History Review\n\n3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk.\n\nDocument: section_aware__risk_management_policy.txt\nSection: 1. Risk Identification\n\nRISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.\n\nDocument: section_aware__credit_policy.txt\nSection: 1. Borrower Eligibility\n\nCREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.\n\nDocument: section_aware__credit_policy.txt\nSection: 4. Credit Approval\n\n4. Credit Approval\nApplications meeting the eligibility, repayment capacity, and credit-history\nrequirements may proceed through the standard approval workflow. Exceptions\nmust follow the institution's designated escalation and approval procedures.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 5. Record Retention\n\n5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 4. Loan Disbursement\n\n4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 3. Application Processing\n\n3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.\n\nDocument: section_aware__compliance_policy.txt\nSection: 5. Compliance Monitoring\n\n5. Compliance Monitoring\nCompliance personnel must periodically assess adherence to internal\nprocedures and applicable regulatory obligations. Material compliance\nfindings must be documented and escalated through the appropriate channels.",
+          "sources": [
+            {
+              "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "filename": "section_aware__compliance_policy.txt",
+              "section_title": "3. Auditability",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                1
+              ],
+              "primary_retrieval_ranks": [
+                1
+              ],
+              "evidence": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+              "included_characters": 268,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "85a112dd-0141-4188-aca6-1f21749f1fca",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "filename": "section_aware__compliance_policy.txt",
+              "section_title": "1. Customer Due Diligence",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                2
+              ],
+              "primary_retrieval_ranks": [
+                2
+              ],
+              "evidence": "COMPLIANCE AND RECORDKEEPING POLICY\n\n1. Customer Due Diligence\nThe institution must perform customer due diligence before establishing\na lending relationship. Customer identity and relevant customer information\nmust be verified in accordance with applicable compliance requirements.",
+              "included_characters": 282,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "a6838028-e794-4b70-8a93-a12b3b8b5b88",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "filename": "section_aware__credit_policy.txt",
+              "section_title": "3. Credit History Review",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                3
+              ],
+              "primary_retrieval_ranks": [
+                3
+              ],
+              "evidence": "3. Credit History Review\nCredit officers must review the applicant's credit history, including\nunresolved defaults and delinquent repayment accounts. Adverse credit\ninformation must be considered when determining borrower risk.",
+              "included_characters": 227,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "filename": "section_aware__risk_management_policy.txt",
+              "section_title": "1. Risk Identification",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                4
+              ],
+              "primary_retrieval_ranks": [
+                4
+              ],
+              "evidence": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+              "included_characters": 254,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "filename": "section_aware__credit_policy.txt",
+              "section_title": "1. Borrower Eligibility",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                5
+              ],
+              "primary_retrieval_ranks": [
+                5
+              ],
+              "evidence": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+              "included_characters": 230,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "679e17d7-ac36-4422-98ee-3fb9c1aaa903",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "filename": "section_aware__credit_policy.txt",
+              "section_title": "4. Credit Approval",
+              "chunk_index": 3,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                6
+              ],
+              "primary_retrieval_ranks": [
+                6
+              ],
+              "evidence": "4. Credit Approval\nApplications meeting the eligibility, repayment capacity, and credit-history\nrequirements may proceed through the standard approval workflow. Exceptions\nmust follow the institution's designated escalation and approval procedures.",
+              "included_characters": 248,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "5. Record Retention",
+              "chunk_index": 4,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                7
+              ],
+              "primary_retrieval_ranks": [
+                7
+              ],
+              "evidence": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+              "included_characters": 151,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "4. Loan Disbursement",
+              "chunk_index": 3,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                8
+              ],
+              "primary_retrieval_ranks": [
+                8
+              ],
+              "evidence": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+              "included_characters": 236,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "3. Application Processing",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                9
+              ],
+              "primary_retrieval_ranks": [
+                9
+              ],
+              "evidence": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+              "included_characters": 248,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "4d1c3634-5048-4d1f-9a4c-857380dfc068",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "filename": "section_aware__compliance_policy.txt",
+              "section_title": "5. Compliance Monitoring",
+              "chunk_index": 4,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                10
+              ],
+              "primary_retrieval_ranks": [
+                10
+              ],
+              "evidence": "5. Compliance Monitoring\nCompliance personnel must periodically assess adherence to internal\nprocedures and applicable regulatory obligations. Material compliance\nfindings must be documented and escalated through the appropriate channels.",
+              "included_characters": 238,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            }
+          ],
+          "max_context_chars": 12000,
+          "total_source_characters": 2382,
+          "included_content_characters": 2382,
+          "separator_and_label_characters": 812,
+          "duplicate_chunk_count": 0,
+          "removed_overlap_characters": 0,
+          "unique_chunk_count": 10,
+          "included_chunk_count": 10,
+          "truncated": false
+        },
+        "timings": {
+          "retrieval_ms": 12243.656300001021,
+          "expansion_ms": 50.97850000311155,
+          "assembly_ms": 8.358899998711422,
+          "total_ms": 12303.0030000009,
+          "selection_ms": 0.0025000044843181968
+        }
+      }
+    ],
+    "aq017": [
+      {
+        "query": "What controls apply before a loan moves from application processing to disbursement?",
+        "retrieved_chunks": [
+          {
+            "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 3,
+            "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.04098360655737705,
+            "semantic_score": 0.78550994,
+            "bm25_score": 8.40253001500011,
+            "section_title": "4. Loan Disbursement"
+          },
+          {
+            "chunk_id": "91455134-4e10-4513-aa99-bb6978f34270",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 0,
+            "content": "LOAN OPERATIONS STANDARD OPERATING PROCEDURE\n\n1. Application Registration\nEvery loan application must be assigned a unique application reference.\nOperations personnel must record the applicant's details, submission date,\nrequested loan amount, and application status.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.04007056451612903,
+            "semantic_score": 0.7264831,
+            "bm25_score": 5.786851895020365,
+            "section_title": "1. Application Registration"
+          },
+          {
+            "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 2,
+            "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.039810547875064,
+            "semantic_score": 0.7171302,
+            "bm25_score": 6.7975999027219345,
+            "section_title": "3. Application Processing"
+          },
+          {
+            "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+            "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+            "chunk_index": 0,
+            "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+            "filename": "section_aware__risk_management_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03801560758082497,
+            "semantic_score": 0.6801845,
+            "bm25_score": 2.125397889757459,
+            "section_title": "1. Risk Identification"
+          },
+          {
+            "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+            "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+            "chunk_index": 0,
+            "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+            "filename": "section_aware__credit_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03734827264239029,
+            "semantic_score": 0.6637349,
+            "bm25_score": 6.242577912905587,
+            "section_title": "1. Borrower Eligibility"
+          },
+          {
+            "chunk_id": "c952a7bb-051c-4421-a89e-a8e5911d86c7",
+            "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+            "chunk_index": 3,
+            "content": "4. Approval Authority\nCredit officers may approve applications only within their assigned\ndelegated approval limits. Applications exceeding those limits require\napproval from the appropriate higher authority.",
+            "filename": "section_aware__risk_management_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03731343283582089,
+            "semantic_score": 0.6716342,
+            "bm25_score": 2.2824792365677005,
+            "section_title": "4. Approval Authority"
+          },
+          {
+            "chunk_id": "547161a9-c505-42f4-a2fd-3d7410e36fb6",
+            "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+            "chunk_index": 2,
+            "content": "3. Exception Escalation\nApplications that fall outside established credit policy thresholds must be\nescalated to the senior credit approval committee when the applicable\ndelegated authority requires committee review.",
+            "filename": "section_aware__risk_management_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.0367965367965368,
+            "semantic_score": 0.67893463,
+            "bm25_score": 0.6692460099892196,
+            "section_title": "3. Exception Escalation"
+          },
+          {
+            "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+            "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+            "chunk_index": 4,
+            "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+            "filename": "section_aware__loan_operations_sop.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.035929951690821256,
+            "semantic_score": 0.6628022,
+            "bm25_score": 1.2119534896323334,
+            "section_title": "5. Record Retention"
+          },
+          {
+            "chunk_id": "6b17fec5-d682-4e7e-9393-5063e26d66cf",
+            "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+            "chunk_index": 1,
+            "content": "2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.",
+            "filename": "section_aware__credit_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03561368209255533,
+            "semantic_score": 0.6592886,
+            "bm25_score": 1.3378759016918094,
+            "section_title": "2. Repayment Capacity Assessment"
+          },
+          {
+            "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+            "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+            "chunk_index": 2,
+            "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+            "filename": "section_aware__compliance_policy.txt",
+            "page_start": 1,
+            "page_end": 1,
+            "rrf_score": 0.03492063492063492,
+            "semantic_score": 0.6459007,
+            "bm25_score": 1.6533874267482958,
+            "section_title": "3. Auditability"
+          }
+        ],
+        "expanded_contexts": [
+          {
+            "retrieval_result": {
+              "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 3,
+              "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.04098360655737705,
+              "semantic_score": 0.78550994,
+              "bm25_score": 8.40253001500011,
+              "section_title": "4. Loan Disbursement"
+            },
+            "content": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+            "chunk_ids": [
+              "0205f47b-9108-4b9c-94c6-d5c69b55503e"
+            ],
+            "section_title": "4. Loan Disbursement"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "91455134-4e10-4513-aa99-bb6978f34270",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 0,
+              "content": "LOAN OPERATIONS STANDARD OPERATING PROCEDURE\n\n1. Application Registration\nEvery loan application must be assigned a unique application reference.\nOperations personnel must record the applicant's details, submission date,\nrequested loan amount, and application status.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.04007056451612903,
+              "semantic_score": 0.7264831,
+              "bm25_score": 5.786851895020365,
+              "section_title": "1. Application Registration"
+            },
+            "content": "LOAN OPERATIONS STANDARD OPERATING PROCEDURE\n\n1. Application Registration\nEvery loan application must be assigned a unique application reference.\nOperations personnel must record the applicant's details, submission date,\nrequested loan amount, and application status.",
+            "chunk_ids": [
+              "91455134-4e10-4513-aa99-bb6978f34270"
+            ],
+            "section_title": "1. Application Registration"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 2,
+              "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.039810547875064,
+              "semantic_score": 0.7171302,
+              "bm25_score": 6.7975999027219345,
+              "section_title": "3. Application Processing"
+            },
+            "content": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+            "chunk_ids": [
+              "39f9817d-3428-4eee-a6ab-efee13376c16"
+            ],
+            "section_title": "3. Application Processing"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "chunk_index": 0,
+              "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+              "filename": "section_aware__risk_management_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03801560758082497,
+              "semantic_score": 0.6801845,
+              "bm25_score": 2.125397889757459,
+              "section_title": "1. Risk Identification"
+            },
+            "content": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+            "chunk_ids": [
+              "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb"
+            ],
+            "section_title": "1. Risk Identification"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "chunk_index": 0,
+              "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+              "filename": "section_aware__credit_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03734827264239029,
+              "semantic_score": 0.6637349,
+              "bm25_score": 6.242577912905587,
+              "section_title": "1. Borrower Eligibility"
+            },
+            "content": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+            "chunk_ids": [
+              "eb884060-a99d-47f0-9108-5b22d677be1a"
+            ],
+            "section_title": "1. Borrower Eligibility"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "c952a7bb-051c-4421-a89e-a8e5911d86c7",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "chunk_index": 3,
+              "content": "4. Approval Authority\nCredit officers may approve applications only within their assigned\ndelegated approval limits. Applications exceeding those limits require\napproval from the appropriate higher authority.",
+              "filename": "section_aware__risk_management_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03731343283582089,
+              "semantic_score": 0.6716342,
+              "bm25_score": 2.2824792365677005,
+              "section_title": "4. Approval Authority"
+            },
+            "content": "4. Approval Authority\nCredit officers may approve applications only within their assigned\ndelegated approval limits. Applications exceeding those limits require\napproval from the appropriate higher authority.",
+            "chunk_ids": [
+              "c952a7bb-051c-4421-a89e-a8e5911d86c7"
+            ],
+            "section_title": "4. Approval Authority"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "547161a9-c505-42f4-a2fd-3d7410e36fb6",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "chunk_index": 2,
+              "content": "3. Exception Escalation\nApplications that fall outside established credit policy thresholds must be\nescalated to the senior credit approval committee when the applicable\ndelegated authority requires committee review.",
+              "filename": "section_aware__risk_management_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.0367965367965368,
+              "semantic_score": 0.67893463,
+              "bm25_score": 0.6692460099892196,
+              "section_title": "3. Exception Escalation"
+            },
+            "content": "3. Exception Escalation\nApplications that fall outside established credit policy thresholds must be\nescalated to the senior credit approval committee when the applicable\ndelegated authority requires committee review.",
+            "chunk_ids": [
+              "547161a9-c505-42f4-a2fd-3d7410e36fb6"
+            ],
+            "section_title": "3. Exception Escalation"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "chunk_index": 4,
+              "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.035929951690821256,
+              "semantic_score": 0.6628022,
+              "bm25_score": 1.2119534896323334,
+              "section_title": "5. Record Retention"
+            },
+            "content": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+            "chunk_ids": [
+              "f2da879c-5a18-4dd5-88dd-34fd47b65bb4"
+            ],
+            "section_title": "5. Record Retention"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "6b17fec5-d682-4e7e-9393-5063e26d66cf",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "chunk_index": 1,
+              "content": "2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.",
+              "filename": "section_aware__credit_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03561368209255533,
+              "semantic_score": 0.6592886,
+              "bm25_score": 1.3378759016918094,
+              "section_title": "2. Repayment Capacity Assessment"
+            },
+            "content": "2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.",
+            "chunk_ids": [
+              "6b17fec5-d682-4e7e-9393-5063e26d66cf"
+            ],
+            "section_title": "2. Repayment Capacity Assessment"
+          },
+          {
+            "retrieval_result": {
+              "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "chunk_index": 2,
+              "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+              "filename": "section_aware__compliance_policy.txt",
+              "page_start": 1,
+              "page_end": 1,
+              "rrf_score": 0.03492063492063492,
+              "semantic_score": 0.6459007,
+              "bm25_score": 1.6533874267482958,
+              "section_title": "3. Auditability"
+            },
+            "content": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+            "chunk_ids": [
+              "83e4e60e-e06b-489e-94ab-16bc5cbb4875"
+            ],
+            "section_title": "3. Auditability"
+          }
+        ],
+        "assembled_context": {
+          "content": "Document: section_aware__loan_operations_sop.txt\nSection: 4. Loan Disbursement\n\n4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 1. Application Registration\n\nLOAN OPERATIONS STANDARD OPERATING PROCEDURE\n\n1. Application Registration\nEvery loan application must be assigned a unique application reference.\nOperations personnel must record the applicant's details, submission date,\nrequested loan amount, and application status.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 3. Application Processing\n\n3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.\n\nDocument: section_aware__risk_management_policy.txt\nSection: 1. Risk Identification\n\nRISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.\n\nDocument: section_aware__credit_policy.txt\nSection: 1. Borrower Eligibility\n\nCREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.\n\nDocument: section_aware__risk_management_policy.txt\nSection: 4. Approval Authority\n\n4. Approval Authority\nCredit officers may approve applications only within their assigned\ndelegated approval limits. Applications exceeding those limits require\napproval from the appropriate higher authority.\n\nDocument: section_aware__risk_management_policy.txt\nSection: 3. Exception Escalation\n\n3. Exception Escalation\nApplications that fall outside established credit policy thresholds must be\nescalated to the senior credit approval committee when the applicable\ndelegated authority requires committee review.\n\nDocument: section_aware__loan_operations_sop.txt\nSection: 5. Record Retention\n\n5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.\n\nDocument: section_aware__credit_policy.txt\nSection: 2. Repayment Capacity Assessment\n\n2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.\n\nDocument: section_aware__compliance_policy.txt\nSection: 3. Auditability\n\n3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+          "sources": [
+            {
+              "chunk_id": "0205f47b-9108-4b9c-94c6-d5c69b55503e",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "4. Loan Disbursement",
+              "chunk_index": 3,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                1
+              ],
+              "primary_retrieval_ranks": [
+                1
+              ],
+              "evidence": "4. Loan Disbursement\nApproved loan applications may proceed to disbursement after all required\napproval conditions have been satisfied. Disbursement records must include\nthe approved amount, transaction reference, and disbursement date.",
+              "included_characters": 236,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "91455134-4e10-4513-aa99-bb6978f34270",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "1. Application Registration",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                2
+              ],
+              "primary_retrieval_ranks": [
+                2
+              ],
+              "evidence": "LOAN OPERATIONS STANDARD OPERATING PROCEDURE\n\n1. Application Registration\nEvery loan application must be assigned a unique application reference.\nOperations personnel must record the applicant's details, submission date,\nrequested loan amount, and application status.",
+              "included_characters": 267,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "39f9817d-3428-4eee-a6ab-efee13376c16",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "3. Application Processing",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                3
+              ],
+              "primary_retrieval_ranks": [
+                3
+              ],
+              "evidence": "3. Application Processing\nApplications with missing documentation must be returned for clarification.\nApplications with complete documentation may proceed to credit assessment.\nThe application status must be updated at every major processing stage.",
+              "included_characters": 248,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "3b0f8706-1c31-40ae-9c58-ff0ee5b6afbb",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "filename": "section_aware__risk_management_policy.txt",
+              "section_title": "1. Risk Identification",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                4
+              ],
+              "primary_retrieval_ranks": [
+                4
+              ],
+              "evidence": "RISK MANAGEMENT POLICY\n\n1. Risk Identification\nThe institution must identify and document risks arising from lending\nactivities. Risk assessments should consider borrower characteristics,\nrepayment capacity, credit history, and relevant external factors.",
+              "included_characters": 254,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "eb884060-a99d-47f0-9108-5b22d677be1a",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "filename": "section_aware__credit_policy.txt",
+              "section_title": "1. Borrower Eligibility",
+              "chunk_index": 0,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                5
+              ],
+              "primary_retrieval_ranks": [
+                5
+              ],
+              "evidence": "CREDIT POLICY\n\n1. Borrower Eligibility\nAll loan applicants must provide valid government-issued photo identification.\nApplicants must meet the institution's minimum eligibility requirements before\na credit application can proceed.",
+              "included_characters": 230,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "c952a7bb-051c-4421-a89e-a8e5911d86c7",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "filename": "section_aware__risk_management_policy.txt",
+              "section_title": "4. Approval Authority",
+              "chunk_index": 3,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                6
+              ],
+              "primary_retrieval_ranks": [
+                6
+              ],
+              "evidence": "4. Approval Authority\nCredit officers may approve applications only within their assigned\ndelegated approval limits. Applications exceeding those limits require\napproval from the appropriate higher authority.",
+              "included_characters": 208,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "547161a9-c505-42f4-a2fd-3d7410e36fb6",
+              "document_id": "446ef462-f688-44ba-8732-4bc943524edf",
+              "filename": "section_aware__risk_management_policy.txt",
+              "section_title": "3. Exception Escalation",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                7
+              ],
+              "primary_retrieval_ranks": [
+                7
+              ],
+              "evidence": "3. Exception Escalation\nApplications that fall outside established credit policy thresholds must be\nescalated to the senior credit approval committee when the applicable\ndelegated authority requires committee review.",
+              "included_characters": 216,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "f2da879c-5a18-4dd5-88dd-34fd47b65bb4",
+              "document_id": "b038d050-2ffe-4a16-9722-0d35d7230a46",
+              "filename": "section_aware__loan_operations_sop.txt",
+              "section_title": "5. Record Retention",
+              "chunk_index": 4,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                8
+              ],
+              "primary_retrieval_ranks": [
+                8
+              ],
+              "evidence": "5. Record Retention\nApplication records and supporting documents must be retained in accordance\nwith the institution's records-management requirements.",
+              "included_characters": 151,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "6b17fec5-d682-4e7e-9393-5063e26d66cf",
+              "document_id": "1e6aae34-ee03-48f9-81e2-7ab34e7baace",
+              "filename": "section_aware__credit_policy.txt",
+              "section_title": "2. Repayment Capacity Assessment",
+              "chunk_index": 1,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                9
+              ],
+              "primary_retrieval_ranks": [
+                9
+              ],
+              "evidence": "2. Repayment Capacity Assessment\nCredit officers must assess monthly disposable income after existing debt\nobligations. The maximum permitted debt-service ratio is 40 percent.\nApplicants exceeding this threshold must not receive standard loan approval\nwithout an authorized exception.",
+              "included_characters": 284,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            },
+            {
+              "chunk_id": "83e4e60e-e06b-489e-94ab-16bc5cbb4875",
+              "document_id": "39f24466-e953-4a02-af45-6c0b98fde37e",
+              "filename": "section_aware__compliance_policy.txt",
+              "section_title": "3. Auditability",
+              "chunk_index": 2,
+              "page_start": 1,
+              "page_end": 1,
+              "retrieval_ranks": [
+                10
+              ],
+              "primary_retrieval_ranks": [
+                10
+              ],
+              "evidence": "3. Auditability\nCredit application records must retain identity verification findings,\nrepayment capacity calculations, and credit-history review outcomes.\nRecords must provide sufficient evidence to reconstruct the decisions made\nduring the credit assessment process.",
+              "included_characters": 268,
+              "removed_overlap_characters": 0,
+              "truncated": false
+            }
+          ],
+          "max_context_chars": 12000,
+          "total_source_characters": 2362,
+          "included_content_characters": 2362,
+          "separator_and_label_characters": 840,
+          "duplicate_chunk_count": 0,
+          "removed_overlap_characters": 0,
+          "unique_chunk_count": 10,
+          "included_chunk_count": 10,
+          "truncated": false
+        },
+        "timings": {
+          "retrieval_ms": 2970.3682999970624,
+          "expansion_ms": 91.5101999999024,
+          "assembly_ms": 6.041900000127498,
+          "total_ms": 3067.928700002085,
+          "selection_ms": 0.0010000003385357559
+        }
+      }
+    ]
+  }
+}

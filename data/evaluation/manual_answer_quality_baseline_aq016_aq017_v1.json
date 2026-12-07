@@ -1,0 +1,214 @@
+{
+  "baseline_id": "manual_answer_quality_baseline_aq016_aq017_v1",
+  "version": 1,
+  "assessment_type": "manual",
+  "purpose": "Establish a manually assessed baseline for answer completeness, source attribution, citation support, and answer scope.",
+  "methodology": {
+    "fact_statuses": [
+      "covered",
+      "partial",
+      "not_covered"
+    ],
+    "fully_covered_count_includes": [
+      "covered"
+    ],
+    "partial_facts_count_as_fully_covered": false,
+    "citation_assessment": "Assess whether cited evidence supports the associated claims.",
+    "source_assessment": "Distinguish factual attribution correctness from whether a source is expected for the case.",
+    "limitations": [
+      "Assessments are manual judgments, not automated semantic scores.",
+      "No independent claim-level entailment evaluator has been applied.",
+      "No claim is labelled unsupported unless the supplied evidence fails to support it."
+    ]
+  },
+  "cases": [
+    {
+      "case_id": "aq016",
+      "source_report": "answer_quality_prompt_revision_aq016_aq017_v1.json",
+      "experiment": "prompt_revision",
+      "question": "How do the credit and compliance policies describe the records needed to support and reconstruct a lending decision?",
+      "answer": "The application record should include identity-verification findings, repayment-capacity calculations, and credit-history review outcomes, with enough evidence to reconstruct the credit-assessment decisions. The compliance policy requires customer identity and relevant information to be verified before establishing a lending relationship; the credit policy also requires valid government-issued photo identification. Credit-history records should capture matters such as unresolved defaults and delinquent repayment accounts, and show how adverse information was considered. Risk assessments should document lending risks and consider borrower characteristics, repayment capacity, credit history, and relevant external factors. Application records and supporting documents must be retained under the institution's records-management requirements. [C1, C2, C3, C5, C6, C7]",
+      "required_fact_assessments": [
+        {
+          "fact": "Credit officers assess repayment capacity.",
+          "status": "partial",
+          "reason": "Repayment capacity is discussed, but the answer does not clearly state that credit officers must assess it."
+        },
+        {
+          "fact": "Credit officers review credit history, including unresolved defaults and delinquent repayment accounts.",
+          "status": "partial",
+          "reason": "Defaults and delinquent accounts are mentioned, but the officers' review responsibility is not clearly preserved."
+        },
+        {
+          "fact": "Retain identity verification findings.",
+          "status": "covered",
+          "reason": "Explicitly states that the application record should include identity-verification findings."
+        },
+        {
+          "fact": "Retain repayment capacity calculations.",
+          "status": "covered",
+          "reason": "Explicitly states that the application record should include repayment-capacity calculations."
+        },
+        {
+          "fact": "Retain credit-history review outcomes.",
+          "status": "covered",
+          "reason": "Explicitly states that the application record should include credit-history review outcomes."
+        },
+        {
+          "fact": "Records must support reconstruction of credit assessment decisions.",
+          "status": "covered",
+          "reason": "Explicitly states that records should provide enough evidence to reconstruct credit-assessment decisions."
+        }
+      ],
+      "citations": [
+        {
+          "citation_id": "C1",
+          "source": "compliance_policy.txt",
+          "section": "3. Auditability"
+        },
+        {
+          "citation_id": "C2",
+          "source": "compliance_policy.txt",
+          "section": "1. Customer Due Diligence"
+        },
+        {
+          "citation_id": "C3",
+          "source": "risk_management_policy.txt",
+          "section": "1. Risk Identification"
+        },
+        {
+          "citation_id": "C5",
+          "source": "loan_operations_sop.txt",
+          "section": "5. Record Retention"
+        },
+        {
+          "citation_id": "C6",
+          "source": "credit_policy.txt",
+          "section": "3. Credit History Review"
+        },
+        {
+          "citation_id": "C7",
+          "source": "credit_policy.txt",
+          "section": "1. Borrower Eligibility"
+        }
+      ],
+      "citation_support": "supported",
+      "source_attribution": "correct",
+      "scope": "over_scoped",
+      "scope_observations": [
+        "Customer due diligence is supplementary to the question.",
+        "Borrower photo identification is supplementary.",
+        "Risk identification and general risk assessment details are not necessary to answer the question.",
+        "General record retention is supplementary to the specific record contents being asked about."
+      ],
+      "unsupported_claims": [],
+      "fully_covered_facts": 4,
+      "partially_covered_facts": 2,
+      "not_covered_facts": 0,
+      "overall_assessment": "partially_complete",
+      "primary_failure": "incomplete_cross_document_synthesis",
+      "secondary_failure": "unnecessary_supplementary_content"
+    },
+    {
+      "case_id": "aq017",
+      "source_report": "answer_quality_results_section_aware_context_selection_aq016_aq017_v1.json",
+      "experiment": "section_aware_context_selection",
+      "question": "What controls apply before a loan moves from application processing to disbursement?",
+      "answer": "Before disbursement, required application documents must be received and checked; identity documents must be complete and consistent with the application. Incomplete applications must be returned for clarification, while complete applications may proceed to credit assessment. [C2, C9] Applicants must provide valid government-issued photo identification and meet minimum eligibility requirements before the credit application proceeds. [C4] Credit officers must assess disposable income after existing debt obligations; the debt-service ratio must not exceed 40% for standard approval unless an authorized exception is granted. [C7] Customer and transaction activity must also be reviewed for possible money laundering or other suspicious activity, with identified concerns handled through established reporting procedures. [C5] An approved application may proceed to disbursement only after all required approval conditions are satisfied. [C1]",
+      "required_fact_assessments": [
+        {
+          "fact": "Confirm receipt of all required application documents.",
+          "status": "covered",
+          "reason": "Explicitly states that required application documents must be received and checked."
+        },
+        {
+          "fact": "Check identity documents for completeness and consistency.",
+          "status": "covered",
+          "reason": "Explicitly states that identity documents must be complete and consistent with the application."
+        },
+        {
+          "fact": "Return incomplete applications for clarification.",
+          "status": "covered",
+          "reason": "Explicitly states that incomplete applications must be returned for clarification."
+        },
+        {
+          "fact": "Complete applications may proceed to credit assessment.",
+          "status": "covered",
+          "reason": "Explicitly states that complete applications may proceed to credit assessment."
+        },
+        {
+          "fact": "Disbursement follows approval and satisfaction of all required approval conditions.",
+          "status": "covered",
+          "reason": "Explicitly states that an approved application may proceed to disbursement only after all required approval conditions are satisfied."
+        }
+      ],
+      "citations": [
+        {
+          "citation_id": "C2",
+          "source": "loan_operations_sop.txt",
+          "section": "3. Application Processing"
+        },
+        {
+          "citation_id": "C9",
+          "source": "loan_operations_sop.txt",
+          "section": "2. Document Verification"
+        },
+        {
+          "citation_id": "C4",
+          "source": "credit_policy.txt",
+          "section": "1. Borrower Eligibility"
+        },
+        {
+          "citation_id": "C7",
+          "source": "credit_policy.txt",
+          "section": "2. Repayment Capacity Assessment"
+        },
+        {
+          "citation_id": "C5",
+          "source": "compliance_policy.txt",
+          "section": "2. Anti-Money Laundering Controls"
+        },
+        {
+          "citation_id": "C1",
+          "source": "loan_operations_sop.txt",
+          "section": "4. Loan Disbursement"
+        }
+      ],
+      "citation_support": "supported",
+      "source_attribution": "correct",
+      "scope": "over_scoped",
+      "scope_observations": [
+        "Borrower eligibility and photo identification are not necessary to answer the transition-controls question.",
+        "Repayment-capacity thresholds and exceptions are outside the requested application-to-disbursement controls.",
+        "Anti-money-laundering monitoring is not necessary to explain the requested process."
+      ],
+      "unsupported_claims": [],
+      "fully_covered_facts": 5,
+      "partially_covered_facts": 0,
+      "not_covered_facts": 0,
+      "overall_assessment": "complete_but_over_scoped",
+      "primary_failure": "unnecessary_supplementary_content",
+      "secondary_failure": null
+    }
+  ],
+  "summary": {
+    "case_count": 2,
+    "aq016": {
+      "fully_covered": 4,
+      "partially_covered": 2,
+      "not_covered": 0,
+      "primary_failure": "incomplete_cross_document_synthesis"
+    },
+    "aq017": {
+      "fully_covered": 5,
+      "partially_covered": 0,
+      "not_covered": 0,
+      "primary_failure": "unnecessary_supplementary_content"
+    },
+    "shared_observations": [
+      "Both answers provide supported claims with appropriate citations.",
+      "Both answers include supplementary information beyond the minimum needed to answer their questions.",
+      "The two cases expose different generation-quality weaknesses."
+    ]
+  }
+}

@@ -523,3 +523,96 @@ def test_wraps_context_selection_failure(monkeypatch):
 def test_rejects_invalid_context_selection_configuration(kwargs):
     with pytest.raises(ValueError):
         RetrievalPipelineConfig(**kwargs)
+
+
+def test_pipeline_forwards_default_weights_to_hybrid_search(monkeypatch):
+    result = make_retrieval_result()
+    assembled = make_assembled_context()
+    captured = {}
+
+    def fake_search(**kwargs):
+        captured.update(kwargs)
+        return [result]
+
+    monkeypatch.setattr(pipeline, "search_hybrid_chunks", fake_search)
+    monkeypatch.setattr(
+        pipeline,
+        "expand_retrieved_context",
+        lambda **kwargs: make_expanded_context(kwargs["result"]),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "assemble_expanded_contexts",
+        lambda **kwargs: assembled,
+    )
+
+    run_retrieval_pipeline(
+        db=object(),
+        query="credit requirements",
+    )
+
+    assert captured["semantic_weight"] == 1.0
+    assert captured["bm25_weight"] == 1.0
+
+
+def test_pipeline_forwards_custom_weights_to_hybrid_search(monkeypatch):
+    result = make_retrieval_result()
+    assembled = make_assembled_context()
+    captured = {}
+
+    def fake_search(**kwargs):
+        captured.update(kwargs)
+        return [result]
+
+    monkeypatch.setattr(pipeline, "search_hybrid_chunks", fake_search)
+    monkeypatch.setattr(
+        pipeline,
+        "expand_retrieved_context",
+        lambda **kwargs: make_expanded_context(kwargs["result"]),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "assemble_expanded_contexts",
+        lambda **kwargs: assembled,
+    )
+
+    config = RetrievalPipelineConfig(
+        semantic_weight=2.0,
+        bm25_weight=0.5,
+    )
+
+    run_retrieval_pipeline(
+        db=object(),
+        query="credit requirements",
+        config=config,
+    )
+
+    assert captured["semantic_weight"] == 2.0
+    assert captured["bm25_weight"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("semantic_weight", 0),
+        ("semantic_weight", -1),
+        ("semantic_weight", float("nan")),
+        ("semantic_weight", float("inf")),
+        ("semantic_weight", float("-inf")),
+        ("semantic_weight", True),
+        ("semantic_weight", "2.0"),
+        ("bm25_weight", 0),
+        ("bm25_weight", -1),
+        ("bm25_weight", float("nan")),
+        ("bm25_weight", float("inf")),
+        ("bm25_weight", float("-inf")),
+        ("bm25_weight", True),
+        ("bm25_weight", "2.0"),
+    ],
+)
+def test_rejects_invalid_retrieval_weights(field, value):
+    with pytest.raises(
+        ValueError,
+        match=f"{field} must be a finite positive number",
+    ):
+        RetrievalPipelineConfig(**{field: value})

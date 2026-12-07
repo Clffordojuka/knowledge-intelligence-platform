@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -33,6 +34,18 @@ class HybridRetrievalError(Exception):
     """Raised when hybrid retrieval cannot be completed."""
 
 
+def _validate_positive_weight(value: float, name: str) -> None:
+    """Validate a finite, strictly positive retrieval-source weight."""
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"{name} must be a finite positive number.")
+
+
 def search_hybrid_chunks(
     db,
     query: str,
@@ -45,6 +58,8 @@ def search_hybrid_chunks(
     reranker: CrossEncoder | None = None,
     document_ids: list[UUID] | tuple[UUID, ...] | None = None,
     query_instruction: str | None = None,
+    semantic_weight: float = 1.0,
+    bm25_weight: float = 1.0,
 ) -> list[HybridSearchResult]:
     """Retrieve, fuse, and optionally rerank semantic and keyword results."""
 
@@ -69,6 +84,9 @@ def search_hybrid_chunks(
 
     if not isinstance(rerank, bool):
         raise ValueError("Rerank must be a boolean.")
+
+    _validate_positive_weight(semantic_weight, "Semantic weight")
+    _validate_positive_weight(bm25_weight, "BM25 weight")
 
     if document_id is not None and not isinstance(document_id, UUID):
         raise ValueError("Document ID must be a UUID.")
@@ -116,6 +134,8 @@ def search_hybrid_chunks(
             semantic_results=semantic_results,
             bm25_results=bm25_results,
             limit=candidate_limit if rerank else limit,
+            semantic_weight=semantic_weight,
+            bm25_weight=bm25_weight,
         )
 
         if rerank:
