@@ -6,6 +6,9 @@ from app.evaluation.answer_quality_evaluator import (
     AnswerQualityEvaluationError,
     run_answer_quality_evaluation,
 )
+from app.evaluation.semantic_judges.evaluator import (
+    SemanticEvaluationError,
+)
 
 DEFAULT_RETRIEVAL_LIMIT = 10
 DEFAULT_SEMANTIC_WEIGHT = 1.0
@@ -87,6 +90,21 @@ def parse_arguments() -> argparse.Namespace:
         help="Optional output JSON path for a live evaluation report.",
     )
 
+    parser.add_argument(
+        "--run-semantic-eval",
+        action="store_true",
+        help=(
+            "Run opt-in model-assisted semantic judging after the live "
+            "deterministic benchmark. Requires --run-live."
+        ),
+    )
+
+    parser.add_argument(
+        "--semantic-output",
+        type=str,
+        help="Optional output JSON path for the separate semantic report.",
+    )
+
     return parser.parse_args()
 
 
@@ -94,6 +112,14 @@ def main() -> None:
     """Run the requested answer-quality evaluation mode."""
 
     args = parse_arguments()
+
+    if args.run_semantic_eval and not args.run_live:
+        raise SystemExit("--run-semantic-eval requires --run-live.")
+
+    if args.semantic_output and not args.run_semantic_eval:
+        raise SystemExit(
+            "--semantic-output requires --run-semantic-eval."
+        )
 
     case_ids = None
 
@@ -112,14 +138,18 @@ def main() -> None:
         "retrieval_limit": args.retrieval_limit,
         "semantic_weight": args.semantic_weight,
         "bm25_weight": args.bm25_weight,
+        "run_semantic_eval": args.run_semantic_eval,
     }
 
     if args.output:
         kwargs["output_path"] = args.output
 
+    if args.semantic_output is not None:
+        kwargs["semantic_output_path"] = args.semantic_output
+
     try:
         run_answer_quality_evaluation(**kwargs)
-    except AnswerQualityEvaluationError as exc:
+    except (AnswerQualityEvaluationError, SemanticEvaluationError) as exc:
         raise SystemExit(f"Evaluation failed: {exc}") from exc
 
 

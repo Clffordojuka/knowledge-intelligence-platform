@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator
@@ -43,6 +44,11 @@ class Settings(BaseSettings):
     openai_max_retries: int = Field(default=2, ge=0)
     openai_max_output_tokens: int = Field(default=1200, gt=0)
 
+    # Semantic answer-quality evaluation configuration
+    evaluation_model: str | None = None
+    evaluation_timeout_seconds: float = Field(default=45.0, gt=0)
+    evaluation_max_retries: int = Field(default=2, ge=0)
+
     @field_validator("openai_api_key", mode="before")
     @classmethod
     def normalize_empty_openai_api_key(cls, value):
@@ -57,6 +63,22 @@ class Settings(BaseSettings):
         """Reject an empty model identifier."""
         if not value.strip():
             raise ValueError("OpenAI model name cannot be empty.")
+        return value.strip()
+
+    @field_validator("evaluation_model", mode="before")
+    @classmethod
+    def normalize_empty_evaluation_model(cls, value):
+        """Treat an empty evaluation model as a request to use the generation model."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("evaluation_model")
+    @classmethod
+    def validate_evaluation_model(cls, value: str | None) -> str | None:
+        """Normalize an explicitly configured evaluation model."""
+        if value is None:
+            return None
         return value.strip()
 
     model_config = SettingsConfigDict(

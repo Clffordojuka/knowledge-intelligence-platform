@@ -23,6 +23,10 @@ from app.evaluation.answer_quality_dataset import (
     load_answer_quality_dataset,
 )
 from app.evaluation.answer_quality_metrics import evaluate_answer_case
+from app.evaluation.semantic_judges.evaluator import (
+    SemanticEvaluationError,
+    run_semantic_answer_quality_evaluation,
+)
 from app.generation.dependencies import get_generation_service
 from app.generation.rag_service import RAGService
 from app.generation.schemas import QuestionAnswerResponse
@@ -40,6 +44,12 @@ EVALUATION_DIR = PROJECT_ROOT / "data" / "evaluation"
 RESULTS_PATH = EVALUATION_DIR / "answer_quality_results_v1.json"
 SECTION_AWARE_RESULTS_PATH = (
     EVALUATION_DIR / "answer_quality_results_section_aware_v1.json"
+)
+SEMANTIC_RESULTS_PATH = (
+    EVALUATION_DIR / "answer_quality_semantic_results_v1.json"
+)
+SECTION_AWARE_SEMANTIC_RESULTS_PATH = (
+    EVALUATION_DIR / "answer_quality_semantic_results_section_aware_v1.json"
 )
 
 CHUNKING_STRATEGIES = ("original", "section_aware")
@@ -536,10 +546,14 @@ def _write_retrieval_diagnostics(
     }
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        json.dumps(diagnostic_report, indent=2, default=str),
-        encoding="utf-8",
-    )
+    try:
+        with destination.open("x", encoding="utf-8") as output_file:
+            json.dump(diagnostic_report, output_file, indent=2, default=str)
+    except FileExistsError as exc:
+        raise AnswerQualityEvaluationError(
+            "Retrieval diagnostics report already exists; refusing to overwrite: "
+            f"{destination}"
+        ) from exc
 
 
 def build_evaluation_plan(
@@ -594,6 +608,8 @@ def run_answer_quality_evaluation(
     retrieval_limit: int = 10,
     semantic_weight: float = 1.0,
     bm25_weight: float = 1.0,
+    run_semantic_eval: bool = False,
+    semantic_output_path: Path | str | None = None,
 ) -> dict:
     """
     Run answer-quality evaluation through the public FastAPI endpoint.
@@ -614,10 +630,58 @@ def run_answer_quality_evaluation(
     if not isinstance(dry_run, bool):
         raise AnswerQualityEvaluationError("dry_run must be a boolean.")
 
+    if not isinstance(run_semantic_eval, bool):
+        raise AnswerQualityEvaluationError(
+            "run_semantic_eval must be a boolean."
+        )
+
+    if semantic_output_path is not None and not str(
+        semantic_output_path
+    ).strip():
+        raise AnswerQualityEvaluationError(
+            "semantic_output_path cannot be empty."
+        )
+
+    if semantic_output_path is not None and not run_semantic_eval:
+        raise AnswerQualityEvaluationError(
+            "semantic_output_path requires run_semantic_eval=True."
+        )
+
+    if run_semantic_eval and dry_run:
+        raise AnswerQualityEvaluationError(
+            "Semantic evaluation requires live mode (dry_run=False)."
+        )
+
     if chunking_strategy not in CHUNKING_STRATEGIES:
         raise AnswerQualityEvaluationError(
             "chunking_strategy must be 'original' or 'section_aware'."
         )
+
+    deterministic_destination = (
+        Path(output_path)
+        if output_path is not None
+        else (
+            RESULTS_PATH
+            if chunking_strategy == "original"
+            else SECTION_AWARE_RESULTS_PATH
+        )
+    )
+
+    semantic_destination = None
+    if run_semantic_eval:
+        if semantic_output_path is None:
+            semantic_destination = (
+                SEMANTIC_RESULTS_PATH
+                if chunking_strategy == "original"
+                else SECTION_AWARE_SEMANTIC_RESULTS_PATH
+            )
+        else:
+            semantic_destination = Path(semantic_output_path)
+
+        if semantic_destination.resolve() == deterministic_destination.resolve():
+            raise AnswerQualityEvaluationError(
+                "Semantic and deterministic reports must use different paths."
+            )
 
     if (
         retrieval_diagnostics_output_path is not None
@@ -627,6 +691,47 @@ def run_answer_quality_evaluation(
             "retrieval_diagnostics_output_path cannot be empty."
         )
 
+    diagnostics_destination = (
+        Path(retrieval_diagnostics_output_path)
+        if retrieval_diagnostics_output_path is not None
+        else None
+    )
+
+    if not dry_run:
+        output_destinations = [deterministic_destination]
+
+        if semantic_destination is not None:
+            output_destinations.append(semantic_destination)
+
+        if diagnostics_destination is not None:
+            output_destinations.append(diagnostics_destination)
+
+        resolved_destinations = [
+            destination.resolve() for destination in output_destinations
+        ]
+
+        if len(resolved_destinations) != len(set(resolved_destinations)):
+            raise AnswerQualityEvaluationError(
+                "Output paths must be different."
+            )
+
+        if deterministic_destination.exists():
+            raise AnswerQualityEvaluationError(
+                "Deterministic report already exists; refusing to overwrite: "
+                f"{deterministic_destination}"
+            )
+
+        if diagnostics_destination is not None and diagnostics_destination.exists():
+            raise AnswerQualityEvaluationError(
+                "Retrieval diagnostics report already exists; refusing to overwrite: "
+                f"{diagnostics_destination}"
+            )
+
+        if semantic_destination is not None and semantic_destination.exists():
+            raise SemanticEvaluationError(
+                "Semantic report already exists; refusing to overwrite: "
+                f"{semantic_destination}"
+            )
     try:
         pipeline_config = RetrievalPipelineConfig(
             retrieval_limit=retrieval_limit,
@@ -714,11 +819,6 @@ def run_answer_quality_evaluation(
     retrieval_diagnostics: dict[str, list[dict]] = {}
     active_case_id: str | None = None
 
-    diagnostics_destination = (
-        Path(retrieval_diagnostics_output_path)
-        if retrieval_diagnostics_output_path is not None
-        else None
-    )
 
     print("\n" + "=" * 70)
     print("KNOWLEDGE INTELLIGENCE PLATFORM")
@@ -973,10 +1073,14 @@ def run_answer_quality_evaluation(
         destination = Path(output_path)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        json.dumps(report, indent=2),
-        encoding="utf-8",
-    )
+    try:
+        with destination.open("x", encoding="utf-8") as output_file:
+            json.dump(report, output_file, indent=2)
+    except FileExistsError as exc:
+        raise AnswerQualityEvaluationError(
+            "Deterministic report already exists; refusing to overwrite: "
+            f"{destination}"
+        ) from exc
 
     if diagnostics_destination is not None:
         _write_retrieval_diagnostics(
@@ -985,6 +1089,22 @@ def run_answer_quality_evaluation(
             chunking_strategy=chunking_strategy,
             pipeline_config=pipeline_config,
             retrieval_diagnostics=retrieval_diagnostics,
+        )
+
+    if run_semantic_eval:
+        semantic_report = run_semantic_answer_quality_evaluation(
+            dataset=dataset,
+            selected_cases=selected_cases,
+            live_results=case_results,
+            output_path=semantic_destination,
+        )
+        print(
+            "Semantic evaluation completed for "
+            f"{semantic_report['experiment']['case_count']} cases."
+        )
+        print(
+            "Semantic results saved to: "
+            f"{semantic_destination.resolve()}"
         )
 
     overall = report["aggregate_metrics"]["overall"]

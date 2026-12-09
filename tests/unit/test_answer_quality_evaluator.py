@@ -19,6 +19,142 @@ def dataset():
     return load_answer_quality_dataset()
 
 
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (
+            {"run_semantic_eval": True},
+            "Semantic evaluation requires live mode",
+        ),
+        (
+            {"semantic_output_path": "semantic.json"},
+            "semantic_output_path requires run_semantic_eval=True",
+        ),
+        (
+            {"semantic_output_path": "   "},
+            "semantic_output_path cannot be empty",
+        ),
+    ],
+)
+def test_semantic_evaluation_rejects_invalid_options(options, message):
+    with pytest.raises(AnswerQualityEvaluationError, match=message):
+        evaluator.run_answer_quality_evaluation(**options)
+
+
+def test_semantic_evaluation_rejects_matching_report_paths(tmp_path):
+    report_path = tmp_path / "evaluation.json"
+
+    with pytest.raises(
+        AnswerQualityEvaluationError,
+        match="Semantic and deterministic reports must use different paths",
+    ):
+        evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            run_semantic_eval=True,
+            output_path=report_path,
+            semantic_output_path=report_path,
+        )
+
+
+def test_semantic_evaluation_refuses_to_overwrite_existing_report(tmp_path):
+    semantic_path = tmp_path / "semantic.json"
+    semantic_path.write_text('{"existing": true}', encoding="utf-8")
+
+    with pytest.raises(
+        evaluator.SemanticEvaluationError,
+        match="Semantic report already exists",
+    ):
+        evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            run_semantic_eval=True,
+            semantic_output_path=semantic_path,
+        )
+
+    assert semantic_path.read_text(encoding="utf-8") == '{"existing": true}'
+
+def test_live_evaluation_refuses_to_overwrite_existing_deterministic_report(
+    tmp_path,
+    monkeypatch,
+):
+    report_path = tmp_path / "existing_report.json"
+    original_content = '{"existing": true}'
+    report_path.write_text(original_content, encoding="utf-8")
+
+    def fail_if_dataset_loads():
+        raise AssertionError("Preflight must run before dataset loading.")
+
+    monkeypatch.setattr(
+        evaluator,
+        "load_answer_quality_dataset",
+        fail_if_dataset_loads,
+    )
+
+    with pytest.raises(
+        AnswerQualityEvaluationError,
+        match="Deterministic report already exists",
+    ):
+        evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            output_path=report_path,
+        )
+
+    assert report_path.read_text(encoding="utf-8") == original_content
+
+
+def test_live_evaluation_refuses_to_overwrite_existing_diagnostics(
+    tmp_path,
+    monkeypatch,
+):
+    diagnostics_path = tmp_path / "existing_diagnostics.json"
+    original_content = '{"existing": true}'
+    diagnostics_path.write_text(original_content, encoding="utf-8")
+
+    def fail_if_dataset_loads():
+        raise AssertionError("Preflight must run before dataset loading.")
+
+    monkeypatch.setattr(
+        evaluator,
+        "load_answer_quality_dataset",
+        fail_if_dataset_loads,
+    )
+
+    with pytest.raises(
+        AnswerQualityEvaluationError,
+        match="Retrieval diagnostics report already exists",
+    ):
+        evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            retrieval_diagnostics_output_path=diagnostics_path,
+        )
+
+    assert diagnostics_path.read_text(encoding="utf-8") == original_content
+
+
+def test_live_evaluation_rejects_deterministic_diagnostics_path_collision(
+    tmp_path,
+    monkeypatch,
+):
+    report_path = tmp_path / "same_report.json"
+
+    def fail_if_dataset_loads():
+        raise AssertionError("Preflight must run before dataset loading.")
+
+    monkeypatch.setattr(
+        evaluator,
+        "load_answer_quality_dataset",
+        fail_if_dataset_loads,
+    )
+
+    with pytest.raises(
+        AnswerQualityEvaluationError,
+        match="Output paths must be different",
+    ):
+        evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            output_path=report_path,
+            retrieval_diagnostics_output_path=report_path,
+        )
+
 def test_select_cases_returns_all_cases_in_dataset_order(dataset):
     selected = select_cases(dataset)
 
@@ -382,6 +518,17 @@ def test_live_evaluation_writes_complete_report_without_external_calls(
         fake_execute_case,
     )
 
+    def fail_if_semantic_evaluation_runs(**kwargs):
+        raise AssertionError(
+            "Semantic evaluation must remain disabled by default."
+        )
+
+    monkeypatch.setattr(
+        evaluator,
+        "run_semantic_answer_quality_evaluation",
+        fail_if_semantic_evaluation_runs,
+    )
+
     report = evaluator.run_answer_quality_evaluation(
         dry_run=False,
         case_ids=tuple(case.id for case in selected_cases),
@@ -415,6 +562,161 @@ def test_live_evaluation_writes_complete_report_without_external_calls(
     )
     assert saved_report["operational_metrics"]["token_usage"] is None
     assert saved_report["operational_metrics"]["api_cost"] is None
+
+
+@pytest.mark.parametrize("semantic_failure", [False, True])
+def test_live_evaluation_runs_semantic_judging_only_when_opted_in(
+    dataset,
+    tmp_path,
+    monkeypatch,
+    semantic_failure,
+):
+    selected_cases = (dataset.cases[0], dataset.cases[1])
+    document_ids = {
+        filename: uuid4()
+        for filename in dataset.corpus_files
+    }
+    deterministic_output_path = (
+        tmp_path / "answer_quality_deterministic.json"
+    )
+    semantic_output_path = tmp_path / "answer_quality_semantic.json"
+
+    monkeypatch.setattr(
+        evaluator,
+        "load_answer_quality_dataset",
+        lambda: dataset,
+    )
+    monkeypatch.setattr(
+        evaluator,
+        "resolve_benchmark_documents",
+        lambda _: document_ids,
+    )
+
+    class FakeTestClient:
+        def __init__(self, app):
+            self.app = app
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    monkeypatch.setattr(evaluator, "TestClient", FakeTestClient)
+
+    live_results = []
+
+    def fake_execute_case(client, case, document_ids):
+        result = {
+            "case_id": case.id,
+            "category": case.category.value,
+            "difficulty": case.difficulty.value,
+            "expected_behavior": case.expected_behavior.value,
+            "actual_status": "insufficient_evidence",
+            "latency_ms": 10.0,
+            "answer": "Mocked live answer.",
+            "citations": [],
+            "metrics": {
+                "case_id": case.id,
+                "expected_behavior": case.expected_behavior.value,
+                "actual_status": "insufficient_evidence",
+                "behavior_correct": True,
+                "required_fact_coverage": None,
+                "source_precision": None,
+                "source_recall": None,
+                "evidence_coverage": None,
+                "expected_sources_found": [],
+                "unexpected_sources": [],
+                "missing_evidence": [],
+            },
+        }
+        live_results.append(result)
+        return result
+
+    monkeypatch.setattr(
+        evaluator,
+        "_execute_case",
+        fake_execute_case,
+    )
+
+    semantic_calls = []
+
+    def fake_semantic_evaluation(
+        *,
+        dataset,
+        selected_cases,
+        live_results,
+        output_path,
+    ):
+        assert deterministic_output_path.exists()
+        assert output_path == semantic_output_path
+
+        semantic_calls.append(
+            {
+                "dataset": dataset,
+                "selected_cases": selected_cases,
+                "live_results": live_results,
+                "output_path": output_path,
+            }
+        )
+
+        if semantic_failure:
+            raise evaluator.SemanticEvaluationError(
+                "Simulated semantic judge failure."
+            )
+
+        return {
+            "experiment": {
+                "case_count": len(selected_cases),
+            }
+        }
+
+    monkeypatch.setattr(
+        evaluator,
+        "run_semantic_answer_quality_evaluation",
+        fake_semantic_evaluation,
+    )
+
+    if semantic_failure:
+        with pytest.raises(
+            evaluator.SemanticEvaluationError,
+            match="Simulated semantic judge failure",
+        ):
+            evaluator.run_answer_quality_evaluation(
+                dry_run=False,
+                case_ids=tuple(case.id for case in selected_cases),
+                output_path=deterministic_output_path,
+                run_semantic_eval=True,
+                semantic_output_path=semantic_output_path,
+            )
+        report = None
+    else:
+        report = evaluator.run_answer_quality_evaluation(
+            dry_run=False,
+            case_ids=tuple(case.id for case in selected_cases),
+            output_path=deterministic_output_path,
+            run_semantic_eval=True,
+            semantic_output_path=semantic_output_path,
+        )
+
+    assert len(semantic_calls) == 1
+    call = semantic_calls[0]
+
+    assert call["dataset"] is dataset
+    assert call["selected_cases"] == selected_cases
+    assert call["live_results"] == live_results
+    assert call["output_path"] == semantic_output_path
+
+    assert deterministic_output_path.exists()
+    assert not semantic_output_path.exists()
+
+    saved_report = json.loads(
+        deterministic_output_path.read_text(encoding="utf-8")
+    )
+    if not semantic_failure:
+        assert saved_report == report
+    assert "semantic_assessments" not in saved_report
+    assert "semantic_metrics" not in saved_report
 
 
 def test_failed_live_evaluation_does_not_write_completed_report(
