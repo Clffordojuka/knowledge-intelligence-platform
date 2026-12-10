@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -139,9 +138,7 @@ def test_upload_numbered_sections_persists_section_titles(
     data = response.json()
 
     document = db_session.scalar(
-        select(Document).where(
-            Document.filename == "sectioned_credit_policy.txt"
-        )
+        select(Document).where(Document.filename == "sectioned_credit_policy.txt")
     )
 
     assert document is not None
@@ -155,9 +152,7 @@ def test_upload_numbered_sections_persists_section_titles(
     assert len(persisted_chunks) == data["chunk_count"]
     assert len(persisted_chunks) >= 3
 
-    section_titles = {
-        chunk.section_title for chunk in persisted_chunks
-    }
+    section_titles = {chunk.section_title for chunk in persisted_chunks}
 
     assert section_titles == {
         "1. Eligibility",
@@ -234,9 +229,7 @@ def test_upload_indexing_status(client, db_session, monkeypatch):
         document.indexing_status = "completed"
         db.commit()
 
-        chunks = db.scalars(
-            select(Chunk).where(Chunk.document_id == document_id)
-        ).all()
+        chunks = db.scalars(select(Chunk).where(Chunk.document_id == document_id)).all()
 
         return SimpleNamespace(
             document_id=document_id,
@@ -296,3 +289,154 @@ def test_retry_document_indexing(client, db_session):
     assert retry_response.status_code == 200
     assert retry_response.json()["indexing_status"] == "completed"
     assert retry_response.json()["status"] == "completed"
+
+
+def test_upload_processing_failure_returns_safe_error_and_logs_metadata(
+    client,
+    monkeypatch,
+    caplog,
+):
+    import logging
+
+    from app.ingestion.services.processing_service import DocumentProcessingError
+
+    secret_message = "Sensitive internal processing failure."
+
+    def fail_processing(**kwargs):
+        raise DocumentProcessingError(secret_message)
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.process_document",
+        fail_processing,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.api.routes.documents"):
+        response = client.post(
+            "/documents",
+            files={
+                "file": (
+                    "processing_failure.txt",
+                    b"Valid document text.",
+                    "text/plain",
+                )
+            },
+        )
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["message"] == "Document was uploaded but processing failed."
+    assert detail["error"] == ("The document could not be processed. Please try again.")
+    assert secret_message not in response.text
+
+    assert any(
+        "Document processing failed." in record.getMessage()
+        and "DocumentProcessingError" in record.getMessage()
+        for record in caplog.records
+    )
+    assert secret_message not in caplog.text
+
+
+def test_upload_indexing_failure_is_logged_and_preserves_created_response(
+    client,
+    db_session,
+    monkeypatch,
+    caplog,
+):
+    import logging
+
+    from app.database.models import Document
+    from app.vector_store.indexing import IndexingError
+
+    secret_message = "Sensitive internal vector-store failure."
+
+    def fail_indexing(*, db, document_id):
+        document = db.get(Document, document_id)
+        document.indexing_status = "failed"
+        db.commit()
+        raise IndexingError(secret_message)
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.index_document",
+        fail_indexing,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.api.routes.documents"):
+        response = client.post(
+            "/documents",
+            files={
+                "file": ("indexing_failure.txt", b"Valid document text.", "text/plain")
+            },
+        )
+
+    assert response.status_code == 201
+    assert response.json()["indexing_status"] == "failed"
+    assert secret_message not in response.text
+
+    document = db_session.get(Document, UUID(response.json()["id"]))
+    assert document is not None
+    assert document.indexing_status == "failed"
+
+    assert any(
+        "Document indexing failed." in record.getMessage()
+        and "IndexingError" in record.getMessage()
+        for record in caplog.records
+    )
+    assert secret_message not in caplog.text
+
+
+def test_retry_indexing_failure_returns_safe_error_and_logs_metadata(
+    client,
+    db_session,
+    monkeypatch,
+    caplog,
+):
+    import logging
+
+    from app.database.models import Document
+    from app.vector_store.indexing import IndexingError
+
+    def successful_indexing(*, db, document_id):
+        return SimpleNamespace(indexed_chunks=1)
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.index_document",
+        successful_indexing,
+    )
+
+    upload_response = client.post(
+        "/documents",
+        files={"file": ("retry_failure.txt", b"Valid document text.", "text/plain")},
+    )
+
+    assert upload_response.status_code == 201
+
+    document_id = UUID(upload_response.json()["id"])
+    document = db_session.get(Document, document_id)
+    document.indexing_status = "failed"
+    db_session.commit()
+
+    secret_message = "Sensitive retry indexing failure."
+
+    def fail_indexing(*, db, document_id):
+        raise IndexingError(secret_message)
+
+    monkeypatch.setattr(
+        "app.api.routes.documents.index_document",
+        fail_indexing,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="app.api.routes.documents"):
+        response = client.post(f"/documents/{document_id}/index")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Document indexing failed. Please try again later."
+    )
+    assert secret_message not in response.text
+
+    assert any(
+        "Document indexing retry failed." in record.getMessage()
+        and "IndexingError" in record.getMessage()
+        for record in caplog.records
+    )
+    assert secret_message not in caplog.text

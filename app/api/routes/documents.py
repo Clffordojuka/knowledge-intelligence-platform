@@ -1,4 +1,4 @@
-
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -24,6 +24,8 @@ from app.ingestion.services.storage import (
     store_upload,
 )
 from app.vector_store.indexing import IndexingError, index_document
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/documents",
@@ -80,12 +82,18 @@ async def upload_document(
         )
 
     except (DocumentExtractionError, DocumentProcessingError) as exc:
+        logger.error(
+            "Document processing failed. document_id=%s exception_type=%s",
+            document.id,
+            type(exc).__name__,
+        )
+
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "message": "Document was uploaded but processing failed.",
                 "document_id": str(document.id),
-                "error": str(exc),
+                "error": "The document could not be processed. Please try again.",
             },
         ) from exc
 
@@ -95,10 +103,15 @@ async def upload_document(
             document_id=document.id,
         )
 
-    except IndexingError:
+    except IndexingError as exc:
+        logger.error(
+            "Document indexing failed. document_id=%s exception_type=%s",
+            document.id,
+            type(exc).__name__,
+        )
+
         # Processing succeeded, but vector indexing failed.
         # index_document() records indexing_status="failed".
-        pass
 
     response = DocumentResponse.model_validate(document)
 
@@ -131,9 +144,15 @@ def retry_document_indexing(
         )
 
     except IndexingError as exc:
+        logger.error(
+            "Document indexing retry failed. document_id=%s exception_type=%s",
+            document_id,
+            type(exc).__name__,
+        )
+
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(exc),
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Document indexing failed. Please try again later.",
         ) from exc
 
     response = DocumentResponse.model_validate(document)

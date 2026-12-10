@@ -224,3 +224,31 @@ def test_ask_question_returns_503_when_provider_is_not_configured(client):
     assert response.json()["detail"] == (
         "Question answering is not configured with a generation provider."
     )
+
+
+def test_ask_question_returns_safe_500_for_unexpected_failure(caplog):
+    import logging
+
+    service = FakeRAGService(error=RuntimeError("Sensitive internal database failure."))
+    app.dependency_overrides[get_rag_service] = lambda: service
+
+    try:
+        with TestClient(app, raise_server_exceptions=False) as test_client:
+            with caplog.at_level(logging.ERROR, logger="app.main"):
+                response = test_client.post(
+                    "/questions/ask",
+                    json={"question": "What does the policy require?"},
+                )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "An unexpected internal server error occurred."
+    assert "Sensitive internal database failure" not in response.text
+
+    assert any(
+        "Unhandled application error" in record.getMessage()
+        and "RuntimeError" in record.getMessage()
+        and "/questions/ask" in record.getMessage()
+        for record in caplog.records
+    )
