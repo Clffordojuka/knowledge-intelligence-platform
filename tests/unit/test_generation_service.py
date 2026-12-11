@@ -222,3 +222,85 @@ def test_generation_service_records_provider_failure_duration(
         )
 
     assert diagnostics.provider_call_ms == pytest.approx(250.0)
+
+
+def test_generation_service_attaches_cost_estimate_and_preserves_usage():
+    from decimal import Decimal
+
+    from app.core.config import Settings
+    from app.generation.usage import GenerationUsage
+
+    usage = GenerationUsage(
+        model="gpt-6-luna",
+        service_tier="default",
+        input_tokens=100,
+        output_tokens=20,
+        total_tokens=120,
+    )
+
+    class UsageProvider:
+        async def generate(self, request: GenerationRequest) -> GenerationOutput:
+            return make_output().model_copy(update={"usage": usage})
+
+    config = Settings(
+        _env_file=None,
+        openai_pricing_model="gpt-6-luna",
+        openai_pricing_profile="default",
+        openai_input_price_per_million=Decimal("1"),
+        openai_output_price_per_million=Decimal("2"),
+    )
+    service = GenerationService(UsageProvider(), config=config)
+
+    output = asyncio.run(service.generate(make_request()))
+
+    assert output.usage == usage
+    assert output.cost_estimate is not None
+    assert output.cost_estimate.status == "estimated"
+    assert output.cost_estimate.estimated_cost_usd == "0.000140"
+    assert output.cost_estimate.pricing_model == "gpt-6-luna"
+    assert output.cost_estimate.pricing_profile == "default"
+
+
+def test_generation_service_does_not_fail_when_pricing_is_unconfigured():
+    from app.core.config import Settings
+    from app.generation.usage import GenerationUsage
+
+    usage = GenerationUsage(
+        model="gpt-6-luna",
+        service_tier="default",
+        input_tokens=100,
+        output_tokens=20,
+        total_tokens=120,
+    )
+
+    class UsageProvider:
+        async def generate(self, request: GenerationRequest) -> GenerationOutput:
+            return make_output().model_copy(update={"usage": usage})
+
+    service = GenerationService(
+        UsageProvider(),
+        config=Settings(_env_file=None),
+    )
+
+    output = asyncio.run(service.generate(make_request()))
+
+    assert output.usage == usage
+    assert output.cost_estimate is not None
+    assert output.cost_estimate.status == "pricing_not_configured"
+    assert output.cost_estimate.estimated_cost_usd is None
+
+
+def test_generation_service_marks_missing_usage_unavailable():
+    from app.core.config import Settings
+
+    service = GenerationService(
+        SuccessfulProvider(),
+        config=Settings(_env_file=None),
+    )
+
+    output = asyncio.run(service.generate(make_request()))
+
+    assert output.usage is None
+    assert output.cost_estimate is not None
+    assert output.cost_estimate.status == "usage_unavailable"
+    assert output.cost_estimate.estimated_cost_usd is None

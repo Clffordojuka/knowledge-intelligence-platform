@@ -1,3 +1,4 @@
+from decimal import Decimal
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -10,6 +11,13 @@ OPENAI_ENV_VARS = (
     "KIP_OPENAI_TIMEOUT_SECONDS",
     "KIP_OPENAI_MAX_RETRIES",
     "KIP_OPENAI_MAX_OUTPUT_TOKENS",
+    "KIP_OPENAI_PRICING_MODEL",
+    "KIP_OPENAI_PRICING_PROFILE",
+    "KIP_OPENAI_INPUT_PRICE_PER_MILLION",
+    "KIP_OPENAI_CACHED_INPUT_PRICE_PER_MILLION",
+    "KIP_OPENAI_OUTPUT_PRICE_PER_MILLION",
+    "KIP_OPENAI_CACHE_WRITE_30M_PRICE_PER_MILLION",
+    "KIP_OPENAI_CACHE_WRITE_12H_PRICE_PER_MILLION",
     "KIP_EVALUATION_MODEL",
     "KIP_EVALUATION_TIMEOUT_SECONDS",
     "KIP_EVALUATION_MAX_RETRIES",
@@ -75,6 +83,104 @@ def test_openai_settings_support_environment_overrides(monkeypatch):
     assert config.openai_timeout_seconds == 45.0
     assert config.openai_max_retries == 4
     assert config.openai_max_output_tokens == 2000
+
+
+def test_openai_pricing_is_unconfigured_by_default(clean_openai_environment):
+    config = Settings(_env_file=None)
+
+    assert config.openai_pricing_model is None
+    assert config.openai_pricing_profile is None
+    assert config.openai_input_price_per_million is None
+    assert config.openai_cached_input_price_per_million is None
+    assert config.openai_output_price_per_million is None
+    assert config.openai_cache_write_30m_price_per_million is None
+    assert config.openai_cache_write_12h_price_per_million is None
+
+
+def test_openai_pricing_supports_environment_overrides(monkeypatch):
+    monkeypatch.setenv("KIP_OPENAI_PRICING_MODEL", "gpt-6-luna")
+    monkeypatch.setenv("KIP_OPENAI_PRICING_PROFILE", "default")
+    monkeypatch.setenv("KIP_OPENAI_INPUT_PRICE_PER_MILLION", "0.05")
+    monkeypatch.setenv("KIP_OPENAI_CACHED_INPUT_PRICE_PER_MILLION", "0.005")
+    monkeypatch.setenv("KIP_OPENAI_OUTPUT_PRICE_PER_MILLION", "0.25")
+    monkeypatch.setenv("KIP_OPENAI_CACHE_WRITE_30M_PRICE_PER_MILLION", "0.0625")
+    monkeypatch.setenv("KIP_OPENAI_CACHE_WRITE_12H_PRICE_PER_MILLION", "0.125")
+
+    config = Settings(_env_file=None)
+
+    assert config.openai_pricing_model == "gpt-6-luna"
+    assert config.openai_pricing_profile == "default"
+    assert config.openai_input_price_per_million == Decimal("0.05")
+    assert config.openai_cached_input_price_per_million == Decimal("0.005")
+    assert config.openai_output_price_per_million == Decimal("0.25")
+    assert config.openai_cache_write_30m_price_per_million == Decimal("0.0625")
+    assert config.openai_cache_write_12h_price_per_million == Decimal("0.125")
+
+
+def test_openai_pricing_identifiers_are_normalized(monkeypatch):
+    monkeypatch.setenv("KIP_OPENAI_PRICING_MODEL", "  gpt-6-luna  ")
+    monkeypatch.setenv("KIP_OPENAI_PRICING_PROFILE", "  default  ")
+    monkeypatch.setenv("KIP_OPENAI_INPUT_PRICE_PER_MILLION", "0.05")
+
+    config = Settings(_env_file=None)
+
+    assert config.openai_pricing_model == "gpt-6-luna"
+    assert config.openai_pricing_profile == "default"
+
+
+@pytest.mark.parametrize(
+    ("model", "profile"),
+    [
+        ("gpt-6-luna", None),
+        (None, "default"),
+    ],
+)
+def test_openai_pricing_requires_model_and_profile_together(model, profile):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            openai_pricing_model=model,
+            openai_pricing_profile=profile,
+        )
+
+
+def test_openai_pricing_rates_require_model_and_profile():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            openai_input_price_per_million=Decimal("0.05"),
+        )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "openai_input_price_per_million",
+        "openai_cached_input_price_per_million",
+        "openai_output_price_per_million",
+        "openai_cache_write_30m_price_per_million",
+        "openai_cache_write_12h_price_per_million",
+    ],
+)
+def test_openai_pricing_rejects_negative_rates(field):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            openai_pricing_model="gpt-6-luna",
+            openai_pricing_profile="default",
+            **{field: Decimal("-0.01")},
+        )
+
+
+def test_openai_pricing_accepts_zero_rates():
+    config = Settings(
+        _env_file=None,
+        openai_pricing_model="gpt-6-luna",
+        openai_pricing_profile="default",
+        openai_input_price_per_million=Decimal("0"),
+    )
+
+    assert config.openai_input_price_per_million == Decimal("0")
 
 
 def test_evaluation_settings_have_expected_defaults(clean_openai_environment):

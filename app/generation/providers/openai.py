@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from app.generation.prompts import build_grounded_prompt
 from app.generation.schemas import GenerationOutput, GenerationRequest
+from app.generation.usage import extract_generation_usage
 
 
 class OpenAIProviderError(RuntimeError):
@@ -342,11 +343,18 @@ class OpenAIProvider:
             raise OpenAIProviderError("OpenAI returned an empty structured response.")
 
         try:
-            return GenerationOutput.model_validate_json(output_text)
+            output = GenerationOutput.model_validate_json(output_text)
         except ValidationError as exc:
             raise OpenAIProviderError(
                 "OpenAI returned output that failed GenerationOutput validation."
             ) from exc
+
+        usage = extract_generation_usage(
+            response,
+            configured_model=self._model,
+        )
+
+        return output.model_copy(update={"usage": usage})
 
     async def close(self) -> None:
         """Close the underlying asynchronous OpenAI client."""

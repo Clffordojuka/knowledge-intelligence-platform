@@ -14,7 +14,7 @@ from app.generation.citations import (
     build_citation_bundle,
     validate_generation_citations,
 )
-from app.generation.schemas import QuestionAnswerResponse
+from app.generation.schemas import GenerationOutput, QuestionAnswerResponse
 from app.generation.service import (
     GenerationCallDiagnostics,
     GenerationService,
@@ -41,7 +41,7 @@ RAGStage = Literal[
 
 @dataclass
 class RAGRequestDiagnostics:
-    """Request-local timing and outcome information for one RAG request."""
+    """Request-local timing, usage, and outcome information for one RAG request."""
 
     retrieval_execution_ms: float | None = None
     retrieval_ms: float | None = None
@@ -59,6 +59,24 @@ class RAGRequestDiagnostics:
     insufficient_evidence_reason: str | None = None
     failed_stage: str | None = None
     exception_type: str | None = None
+
+    # Provider-reported token usage.
+    llm_model: str | None = None
+    llm_service_tier: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cache_write_30m_tokens: int | None = None
+    cache_write_12h_tokens: int | None = None
+    reasoning_tokens: int | None = None
+
+    # Configured pricing and estimated cost.
+    pricing_model: str | None = None
+    pricing_profile: str | None = None
+    estimated_cost_usd: str | None = None
+    cost_estimate_status: str | None = None
 
 
 class RAGServiceError(RuntimeError):
@@ -186,6 +204,8 @@ class RAGService:
                 diagnostics.generation_ms = (perf_counter() - generation_started) * 1000
                 diagnostics.provider_call_ms = generation_diagnostics.provider_call_ms
 
+            self._record_generation_usage(diagnostics, generation_output)
+
             validation_started = perf_counter()
             try:
                 validated_citations = self._validate_citations(
@@ -231,6 +251,35 @@ class RAGService:
         finally:
             diagnostics.total_ms = (perf_counter() - request_started) * 1000
             self._log_completion(diagnostics)
+
+    @staticmethod
+    def _record_generation_usage(
+        diagnostics: RAGRequestDiagnostics,
+        generation_output: GenerationOutput,
+    ) -> None:
+        """Copy safe provider usage and pricing metadata into request diagnostics."""
+
+        usage = generation_output.usage
+
+        if usage is not None:
+            diagnostics.llm_model = usage.model
+            diagnostics.llm_service_tier = usage.service_tier
+            diagnostics.input_tokens = usage.input_tokens
+            diagnostics.output_tokens = usage.output_tokens
+            diagnostics.total_tokens = usage.total_tokens
+            diagnostics.cached_input_tokens = usage.cached_input_tokens
+            diagnostics.cache_write_tokens = usage.cache_write_tokens
+            diagnostics.cache_write_30m_tokens = usage.cache_write_30m_tokens
+            diagnostics.cache_write_12h_tokens = usage.cache_write_12h_tokens
+            diagnostics.reasoning_tokens = usage.reasoning_tokens
+
+        estimate = generation_output.cost_estimate
+
+        if estimate is not None:
+            diagnostics.pricing_model = estimate.pricing_model
+            diagnostics.pricing_profile = estimate.pricing_profile
+            diagnostics.estimated_cost_usd = estimate.estimated_cost_usd
+            diagnostics.cost_estimate_status = estimate.status
 
     @staticmethod
     def _log_completion(diagnostics: RAGRequestDiagnostics) -> None:

@@ -3,6 +3,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.generation.pricing import GenerationCostEstimate
+from app.generation.usage import GenerationUsage
+
 CitationId = str
 
 
@@ -35,6 +38,8 @@ class GenerationOutput(BaseModel):
     answer: str = Field(min_length=1)
     citation_ids: tuple[CitationId, ...] = ()
     insufficient_evidence: bool = False
+    usage: GenerationUsage | None = None
+    cost_estimate: GenerationCostEstimate | None = None
 
     @model_validator(mode="after")
     def validate_output(self):

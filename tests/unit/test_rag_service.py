@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.generation.pricing import GenerationCostEstimate
 from app.generation.rag_service import (
     INSUFFICIENT_EVIDENCE_ANSWER,
     RAGService,
@@ -13,6 +14,7 @@ from app.generation.schemas import (
     GenerationOutput,
     QuestionAnswerResponse,
 )
+from app.generation.usage import GenerationUsage
 from app.retrieval.context_assembly import (
     AssembledContext,
     ContextSource,
@@ -485,6 +487,11 @@ def test_logs_insufficient_evidence_completion(
     assert records[0].outcome == "insufficient_evidence"
     assert records[0].insufficient_evidence_reason == "no_retrieved_chunks"
     assert records[0].failed_stage is None
+    assert records[0].llm_model is None
+    assert records[0].input_tokens is None
+    assert records[0].output_tokens is None
+    assert records[0].estimated_cost_usd is None
+    assert records[0].cost_estimate_status is None
 
 
 def test_logs_generation_abstention_as_insufficient_evidence(
@@ -588,3 +595,90 @@ def test_concurrent_requests_use_independent_diagnostics(
     assert diagnostics[0] is not diagnostics[1]
     assert all(item.provider_call_ms == 7.5 for item in diagnostics)
     assert all(record.outcome == "answered" for record in records)
+
+
+def test_logs_provider_usage_and_cost_estimate(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    usage = GenerationUsage(
+        model="gpt-6-luna",
+        service_tier="default",
+        input_tokens=100,
+        output_tokens=20,
+        total_tokens=120,
+        cached_input_tokens=10,
+        cache_write_tokens=0,
+        reasoning_tokens=5,
+    )
+    cost_estimate = GenerationCostEstimate(
+        estimated_cost_usd="0.000140",
+        pricing_model="gpt-6-luna",
+        pricing_profile="default",
+        status="estimated",
+    )
+    output = GenerationOutput(
+        answer="A valid national identity document is required.",
+        citation_ids=("C1",),
+        usage=usage,
+        cost_estimate=cost_estimate,
+    )
+    service, _, _ = make_service(retrieval_result, output)
+
+    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+        response = asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert response.status == "answered"
+    assert len(records) == 1
+
+    record = records[0]
+    assert record.llm_model == "gpt-6-luna"
+    assert record.llm_service_tier == "default"
+    assert record.input_tokens == 100
+    assert record.output_tokens == 20
+    assert record.total_tokens == 120
+    assert record.cached_input_tokens == 10
+    assert record.cache_write_tokens == 0
+    assert record.reasoning_tokens == 5
+    assert record.pricing_model == "gpt-6-luna"
+    assert record.pricing_profile == "default"
+    assert record.estimated_cost_usd == "0.000140"
+    assert record.cost_estimate_status == "estimated"
+
+
+def test_generation_failure_does_not_log_fabricated_usage_or_cost(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    from app.generation.service import GenerationServiceError
+
+    service, _, _ = make_service(
+        retrieval_result,
+        generation_error=GenerationServiceError("Sensitive provider detail."),
+    )
+
+    with caplog.at_level(logging.ERROR, logger=RAG_LOGGER):
+        with pytest.raises(RAGServiceError):
+            asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert len(records) == 1
+    record = records[0]
+    assert record.outcome == "failed"
+    assert record.failed_stage == "generation"
+
+    assert record.llm_model is None
+    assert record.llm_service_tier is None
+    assert record.input_tokens is None
+    assert record.output_tokens is None
+    assert record.total_tokens is None
+    assert record.cached_input_tokens is None
+    assert record.cache_write_tokens is None
+    assert record.reasoning_tokens is None
+    assert record.estimated_cost_usd is None
+    assert record.cost_estimate_status is None
+
+    assert "Sensitive provider detail." not in caplog.text

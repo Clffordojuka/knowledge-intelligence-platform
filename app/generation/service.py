@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from time import perf_counter
 
+from app.core.config import Settings, settings
 from app.generation.base import GenerationProvider
+from app.generation.pricing import estimate_generation_cost
 from app.generation.schemas import GenerationOutput, GenerationRequest
 
 
@@ -19,13 +21,18 @@ class GenerationServiceError(RuntimeError):
 class GenerationService:
     """Provider-independent application service for LLM generation."""
 
-    def __init__(self, provider: GenerationProvider) -> None:
+    def __init__(
+        self,
+        provider: GenerationProvider,
+        config: Settings | None = None,
+    ) -> None:
         generate_method = getattr(provider, "generate", None)
 
         if not callable(generate_method):
             raise ValueError("provider must implement an asynchronous generate method.")
 
         self._provider = provider
+        self._config = config if config is not None else settings
 
     async def generate(
         self,
@@ -33,7 +40,7 @@ class GenerationService:
         *,
         diagnostics: GenerationCallDiagnostics | None = None,
     ) -> GenerationOutput:
-        """Generate and validate an answer through the configured provider."""
+        """Generate, validate, and enrich output with usage cost metadata."""
 
         if not isinstance(request, GenerationRequest):
             raise ValueError("request must be a GenerationRequest instance.")
@@ -58,4 +65,9 @@ class GenerationService:
                 "The generation provider returned an invalid output type."
             )
 
-        return output
+        cost_estimate = estimate_generation_cost(
+            output.usage,
+            self._config,
+        )
+
+        return output.model_copy(update={"cost_estimate": cost_estimate})

@@ -43,7 +43,7 @@ def create_generation_service(
 
     provider = create_generation_provider(config)
 
-    return GenerationService(provider), provider
+    return GenerationService(provider, config=config), provider
 
 
 async def close_generation_provider(
