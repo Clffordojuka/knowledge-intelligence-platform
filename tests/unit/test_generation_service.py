@@ -2,12 +2,14 @@ import asyncio
 
 import pytest
 
+import app.generation.service as generation_service_module
 from app.generation.schemas import (
     GenerationEvidence,
     GenerationOutput,
     GenerationRequest,
 )
 from app.generation.service import (
+    GenerationCallDiagnostics,
     GenerationService,
     GenerationServiceError,
 )
@@ -167,3 +169,56 @@ def test_generation_service_preserves_insufficient_evidence_output():
 
     assert output.insufficient_evidence is True
     assert output.citation_ids == ()
+
+
+def test_generation_service_records_provider_call_duration(
+    monkeypatch,
+):
+    timestamps = iter((10.0, 10.125))
+    monkeypatch.setattr(
+        generation_service_module,
+        "perf_counter",
+        lambda: next(timestamps),
+        raising=False,
+    )
+
+    diagnostics = GenerationCallDiagnostics()
+    service = GenerationService(SuccessfulProvider())
+
+    output = asyncio.run(
+        service.generate(
+            make_request(),
+            diagnostics=diagnostics,
+        )
+    )
+
+    assert isinstance(output, GenerationOutput)
+    assert diagnostics.provider_call_ms == pytest.approx(125.0)
+
+
+def test_generation_service_records_provider_failure_duration(
+    monkeypatch,
+):
+    timestamps = iter((20.0, 20.250))
+    monkeypatch.setattr(
+        generation_service_module,
+        "perf_counter",
+        lambda: next(timestamps),
+        raising=False,
+    )
+
+    diagnostics = GenerationCallDiagnostics()
+    service = GenerationService(FailingProvider())
+
+    with pytest.raises(
+        GenerationServiceError,
+        match="provider failed",
+    ):
+        asyncio.run(
+            service.generate(
+                make_request(),
+                diagnostics=diagnostics,
+            )
+        )
+
+    assert diagnostics.provider_call_ms == pytest.approx(250.0)

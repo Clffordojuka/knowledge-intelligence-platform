@@ -1,4 +1,7 @@
+import logging
 from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from time import perf_counter
 from typing import Literal
 from uuid import UUID
 
@@ -13,6 +16,7 @@ from app.generation.citations import (
 )
 from app.generation.schemas import QuestionAnswerResponse
 from app.generation.service import (
+    GenerationCallDiagnostics,
     GenerationService,
     GenerationServiceError,
 )
@@ -23,6 +27,8 @@ from app.retrieval.pipeline import (
     run_retrieval_pipeline,
 )
 
+logger = logging.getLogger(__name__)
+
 RAGStage = Literal[
     "retrieval",
     "citation_construction",
@@ -31,6 +37,28 @@ RAGStage = Literal[
     "citation_validation",
     "response",
 ]
+
+
+@dataclass
+class RAGRequestDiagnostics:
+    """Request-local timing and outcome information for one RAG request."""
+
+    retrieval_execution_ms: float | None = None
+    retrieval_ms: float | None = None
+    retrieval_pipeline_ms: float | None = None
+    expansion_ms: float | None = None
+    selection_ms: float | None = None
+    assembly_ms: float | None = None
+    citation_construction_ms: float | None = None
+    generation_ms: float | None = None
+    provider_call_ms: float | None = None
+    citation_validation_ms: float | None = None
+    response_construction_ms: float | None = None
+    total_ms: float | None = None
+    outcome: str = "failed"
+    insufficient_evidence_reason: str | None = None
+    failed_stage: str | None = None
+    exception_type: str | None = None
 
 
 class RAGServiceError(RuntimeError):
@@ -93,44 +121,131 @@ class RAGService:
     ) -> QuestionAnswerResponse:
         """Answer a question using retrieved document evidence."""
 
-        if not isinstance(question, str) or not question.strip():
-            raise ValueError("question must be a non-empty string.")
+        diagnostics = RAGRequestDiagnostics()
+        request_started = perf_counter()
 
-        normalized_question = question.strip()
+        try:
+            if not isinstance(question, str) or not question.strip():
+                diagnostics.failed_stage = "validation"
+                raise ValueError("question must be a non-empty string.")
 
-        retrieval_result = self._retrieve(
-            normalized_question,
-            document_id=document_id,
-            document_ids=document_ids,
-        )
+            normalized_question = question.strip()
 
-        assembled_context = retrieval_result.assembled_context
+            retrieval_started = perf_counter()
+            try:
+                retrieval_result = self._retrieve(
+                    normalized_question,
+                    document_id=document_id,
+                    document_ids=document_ids,
+                )
+            finally:
+                diagnostics.retrieval_execution_ms = (
+                    perf_counter() - retrieval_started
+                ) * 1000
 
-        if not retrieval_result.retrieved_chunks:
-            return self._insufficient_evidence_response(normalized_question)
+            retrieval_timings = retrieval_result.timings
+            diagnostics.retrieval_ms = retrieval_timings.retrieval_ms
+            diagnostics.retrieval_pipeline_ms = retrieval_timings.total_ms
+            diagnostics.expansion_ms = retrieval_timings.expansion_ms
+            diagnostics.selection_ms = retrieval_timings.selection_ms
+            diagnostics.assembly_ms = retrieval_timings.assembly_ms
 
-        if not any(
-            source.included_characters > 0 for source in assembled_context.sources
-        ):
-            return self._insufficient_evidence_response(normalized_question)
+            assembled_context = retrieval_result.assembled_context
 
-        citation_bundle = self._build_citations(
-            normalized_question,
-            assembled_context,
-        )
+            if not retrieval_result.retrieved_chunks:
+                diagnostics.outcome = "insufficient_evidence"
+                diagnostics.insufficient_evidence_reason = "no_retrieved_chunks"
+                return self._insufficient_evidence_response(normalized_question)
 
-        generation_output = await self._generate(citation_bundle.request)
+            if not any(
+                source.included_characters > 0 for source in assembled_context.sources
+            ):
+                diagnostics.outcome = "insufficient_evidence"
+                diagnostics.insufficient_evidence_reason = "no_included_context"
+                return self._insufficient_evidence_response(normalized_question)
 
-        validated_citations = self._validate_citations(
-            generation_output,
-            citation_bundle.citations,
-        )
+            citation_started = perf_counter()
+            try:
+                citation_bundle = self._build_citations(
+                    normalized_question,
+                    assembled_context,
+                )
+            finally:
+                diagnostics.citation_construction_ms = (
+                    perf_counter() - citation_started
+                ) * 1000
 
-        return self._build_response(
-            normalized_question,
-            generation_output,
-            validated_citations,
-        )
+            generation_diagnostics = GenerationCallDiagnostics()
+            generation_started = perf_counter()
+            try:
+                generation_output = await self._generate(
+                    citation_bundle.request,
+                    diagnostics=generation_diagnostics,
+                )
+            finally:
+                diagnostics.generation_ms = (perf_counter() - generation_started) * 1000
+                diagnostics.provider_call_ms = generation_diagnostics.provider_call_ms
+
+            validation_started = perf_counter()
+            try:
+                validated_citations = self._validate_citations(
+                    generation_output,
+                    citation_bundle.citations,
+                )
+            finally:
+                diagnostics.citation_validation_ms = (
+                    perf_counter() - validation_started
+                ) * 1000
+
+            response_started = perf_counter()
+            try:
+                response = self._build_response(
+                    normalized_question,
+                    generation_output,
+                    validated_citations,
+                )
+            finally:
+                diagnostics.response_construction_ms = (
+                    perf_counter() - response_started
+                ) * 1000
+
+            if generation_output.insufficient_evidence:
+                diagnostics.outcome = "insufficient_evidence"
+                diagnostics.insufficient_evidence_reason = "generation_abstention"
+            else:
+                diagnostics.outcome = "answered"
+
+            return response
+
+        except RAGServiceError as exc:
+            diagnostics.outcome = "failed"
+            diagnostics.failed_stage = exc.stage
+            diagnostics.exception_type = type(exc).__name__
+            raise
+        except Exception as exc:
+            diagnostics.outcome = "failed"
+            if diagnostics.failed_stage is None:
+                diagnostics.failed_stage = "unexpected"
+            diagnostics.exception_type = type(exc).__name__
+            raise
+        finally:
+            diagnostics.total_ms = (perf_counter() - request_started) * 1000
+            self._log_completion(diagnostics)
+
+    @staticmethod
+    def _log_completion(diagnostics: RAGRequestDiagnostics) -> None:
+        """Emit one safe completion event for a RAG request."""
+
+        event_data = {
+            "event": "rag_request_completed",
+            "status": "error" if diagnostics.outcome == "failed" else "success",
+            **asdict(diagnostics),
+        }
+
+        if diagnostics.outcome == "failed":
+            logger.error("RAG request failed", extra=event_data)
+        else:
+            logger.info("RAG request completed", extra=event_data)
 
     def _retrieve(
         self,
@@ -184,9 +299,17 @@ class RAGService:
                 "An unexpected citation construction error occurred.",
             ) from exc
 
-    async def _generate(self, request):
+    async def _generate(
+        self,
+        request,
+        *,
+        diagnostics: GenerationCallDiagnostics | None = None,
+    ):
         try:
-            return await self._generation_service.generate(request)
+            return await self._generation_service.generate(
+                request,
+                diagnostics=diagnostics,
+            )
         except GenerationServiceError as exc:
             if isinstance(
                 exc.__cause__,

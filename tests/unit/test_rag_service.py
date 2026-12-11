@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from uuid import UUID
 
 import pytest
@@ -25,6 +26,8 @@ from app.retrieval.pipeline import (
 QUESTION = "What documents must a borrower provide?"
 
 EVIDENCE = "A borrower must provide a valid national identity document."
+
+RAG_LOGGER = "app.generation.rag_service"
 
 
 @pytest.fixture
@@ -106,9 +109,17 @@ class FakeGenerationService:
         self.output = output
         self.error = error
         self.requests = []
+        self.diagnostics = []
 
-    async def generate(self, request):
+    async def generate(self, request, *, diagnostics=None):
         self.requests.append(request)
+        self.diagnostics.append(diagnostics)
+
+        # Yield control so concurrent requests can interleave.
+        await asyncio.sleep(0)
+
+        if diagnostics is not None:
+            diagnostics.provider_call_ms = 7.5
 
         if self.error is not None:
             raise self.error
@@ -140,6 +151,14 @@ def make_service(
     )
 
     return service, retrieval_runner, generation_service
+
+
+def get_completion_records(caplog):
+    return [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "rag_request_completed"
+    ]
 
 
 def test_returns_grounded_answer_with_validated_citation(
@@ -389,3 +408,183 @@ def test_rejects_invalid_retrieval_result_type() -> None:
 
     assert exc_info.value.stage == "retrieval"
     assert generation_service.requests == []
+
+
+def test_logs_one_successful_completion_with_stage_timings(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    output = GenerationOutput(
+        answer="A valid national identity document is required.",
+        citation_ids=("C1",),
+    )
+    service, _, _ = make_service(retrieval_result, output)
+
+    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+        response = asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert response.status == "answered"
+    assert len(records) == 1
+
+    record = records[0]
+    assert record.levelno == logging.INFO
+    assert record.status == "success"
+    assert record.outcome == "answered"
+    assert record.retrieval_ms == 10.0
+    assert record.retrieval_pipeline_ms == 13.0
+    assert record.expansion_ms == 2.0
+    assert record.assembly_ms == 1.0
+    assert record.selection_ms == 0.0
+    assert record.provider_call_ms == 7.5
+    assert record.generation_ms is not None
+    assert record.citation_construction_ms is not None
+    assert record.citation_validation_ms is not None
+    assert record.response_construction_ms is not None
+    assert record.retrieval_execution_ms is not None
+    assert record.total_ms is not None
+    assert record.failed_stage is None
+    assert record.exception_type is None
+
+
+def test_logs_insufficient_evidence_completion(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    empty_result = RetrievalPipelineResult(
+        query=QUESTION,
+        retrieved_chunks=[],
+        expanded_contexts=(),
+        assembled_context=AssembledContext(
+            content="",
+            sources=(),
+            max_context_chars=1000,
+            total_source_characters=0,
+            included_content_characters=0,
+            separator_and_label_characters=0,
+            duplicate_chunk_count=0,
+            removed_overlap_characters=0,
+            unique_chunk_count=0,
+            included_chunk_count=0,
+            truncated=False,
+        ),
+        timings=retrieval_result.timings,
+    )
+    service, _, _ = make_service(empty_result)
+
+    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+        response = asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert response.status == "insufficient_evidence"
+    assert len(records) == 1
+    assert records[0].levelno == logging.INFO
+    assert records[0].status == "success"
+    assert records[0].outcome == "insufficient_evidence"
+    assert records[0].insufficient_evidence_reason == "no_retrieved_chunks"
+    assert records[0].failed_stage is None
+
+
+def test_logs_generation_abstention_as_insufficient_evidence(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    output = GenerationOutput(
+        answer="The available evidence is insufficient.",
+        citation_ids=(),
+        insufficient_evidence=True,
+    )
+    service, _, _ = make_service(retrieval_result, output)
+
+    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+        response = asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert response.status == "insufficient_evidence"
+    assert len(records) == 1
+    assert records[0].outcome == "insufficient_evidence"
+    assert records[0].insufficient_evidence_reason == "generation_abstention"
+    assert records[0].levelno == logging.INFO
+
+
+def test_logs_one_safe_failure_event(
+    caplog,
+) -> None:
+    service, _, _ = make_service(
+        retrieval_result=None,
+        retrieval_error=RetrievalPipelineError(
+            "retrieval",
+            "Sensitive internal search detail.",
+        ),
+    )
+
+    with caplog.at_level(logging.ERROR, logger=RAG_LOGGER):
+        with pytest.raises(RAGServiceError):
+            asyncio.run(service.answer(QUESTION))
+
+    records = get_completion_records(caplog)
+
+    assert len(records) == 1
+    record = records[0]
+    assert record.levelno == logging.ERROR
+    assert record.status == "error"
+    assert record.outcome == "failed"
+    assert record.failed_stage == "retrieval"
+    assert record.exception_type == "RAGServiceError"
+    assert record.total_ms is not None
+
+    # Request text and exception details must not leak into the event.
+    assert QUESTION not in caplog.text
+    assert "Sensitive internal search detail." not in caplog.text
+
+
+def test_logs_failure_when_question_validation_fails(
+    caplog,
+) -> None:
+    service, _, _ = make_service(retrieval_result=None)
+
+    with caplog.at_level(logging.ERROR, logger=RAG_LOGGER):
+        with pytest.raises(ValueError):
+            asyncio.run(service.answer(" "))
+
+    records = get_completion_records(caplog)
+
+    assert len(records) == 1
+    assert records[0].outcome == "failed"
+    assert records[0].failed_stage == "validation"
+    assert records[0].exception_type == "ValueError"
+    assert records[0].retrieval_execution_ms is None
+
+
+def test_concurrent_requests_use_independent_diagnostics(
+    retrieval_result: RetrievalPipelineResult,
+    caplog,
+) -> None:
+    output = GenerationOutput(
+        answer="A valid national identity document is required.",
+        citation_ids=("C1",),
+    )
+    service, _, generation_service = make_service(retrieval_result, output)
+
+    async def run_concurrent_requests():
+        return await asyncio.gather(
+            service.answer("First independent question?"),
+            service.answer("Second independent question?"),
+        )
+
+    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+        responses = asyncio.run(run_concurrent_requests())
+
+    records = get_completion_records(caplog)
+    diagnostics = generation_service.diagnostics
+
+    assert len(responses) == 2
+    assert all(response.status == "answered" for response in responses)
+    assert len(records) == 2
+    assert len(diagnostics) == 2
+    assert diagnostics[0] is not diagnostics[1]
+    assert all(item.provider_call_ms == 7.5 for item in diagnostics)
+    assert all(record.outcome == "answered" for record in records)
