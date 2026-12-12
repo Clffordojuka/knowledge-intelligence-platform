@@ -83,9 +83,13 @@ async def upload_document(
 
     except (DocumentExtractionError, DocumentProcessingError) as exc:
         logger.error(
-            "Document processing failed. document_id=%s exception_type=%s",
-            document.id,
-            type(exc).__name__,
+            "Document processing failed.",
+            extra={
+                "event": "document_processing_failed",
+                "stage": "document_processing",
+                "document_id": str(document.id),
+                "exception_type": type(exc).__name__,
+            },
         )
 
         raise HTTPException(
@@ -105,9 +109,13 @@ async def upload_document(
 
     except IndexingError as exc:
         logger.error(
-            "Document indexing failed. document_id=%s exception_type=%s",
-            document.id,
-            type(exc).__name__,
+            "Document indexing failed.",
+            extra={
+                "event": "document_indexing_failed",
+                "stage": "document_indexing",
+                "document_id": str(document.id),
+                "exception_type": type(exc).__name__,
+            },
         )
 
         # Processing succeeded, but vector indexing failed.
@@ -145,9 +153,13 @@ def retry_document_indexing(
 
     except IndexingError as exc:
         logger.error(
-            "Document indexing retry failed. document_id=%s exception_type=%s",
-            document_id,
-            type(exc).__name__,
+            "Document indexing retry failed.",
+            extra={
+                "event": "document_indexing_retry_failed",
+                "stage": "document_indexing_retry",
+                "document_id": str(document_id),
+                "exception_type": type(exc).__name__,
+            },
         )
 
         raise HTTPException(

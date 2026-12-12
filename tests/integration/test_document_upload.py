@@ -330,7 +330,7 @@ def test_upload_processing_failure_returns_safe_error_and_logs_metadata(
 
     assert any(
         "Document processing failed." in record.getMessage()
-        and "DocumentProcessingError" in record.getMessage()
+        and getattr(record, "exception_type", None) == "DocumentProcessingError"
         for record in caplog.records
     )
     assert secret_message not in caplog.text
@@ -378,7 +378,7 @@ def test_upload_indexing_failure_is_logged_and_preserves_created_response(
 
     assert any(
         "Document indexing failed." in record.getMessage()
-        and "IndexingError" in record.getMessage()
+        and getattr(record, "exception_type", None) == "IndexingError"
         for record in caplog.records
     )
     assert secret_message not in caplog.text
@@ -436,7 +436,7 @@ def test_retry_indexing_failure_returns_safe_error_and_logs_metadata(
 
     assert any(
         "Document indexing retry failed." in record.getMessage()
-        and "IndexingError" in record.getMessage()
+        and getattr(record, "exception_type", None) == "IndexingError"
         for record in caplog.records
     )
     assert secret_message not in caplog.text

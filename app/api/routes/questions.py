@@ -1,4 +1,3 @@
-
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -32,7 +31,7 @@ def _get_exception_chain(
 
 
 def _log_rag_failure(exception: RAGServiceError) -> None:
-    """Log safe diagnostic metadata for a failed RAG request."""
+    """Log safe structured metadata for a failed RAG request."""
 
     chain = _get_exception_chain(exception)
 
@@ -69,18 +68,16 @@ def _log_rag_failure(exception: RAGServiceError) -> None:
     )
 
     logger.error(
-        (
-            "Question answering failed. "
-            "stage=%s exception_chain=%s "
-            "provider_status_code=%s "
-            "provider_request_id=%s "
-            "provider_error_code=%s"
-        ),
-        exception.stage,
-        exception_types,
-        provider_status_code,
-        provider_request_id,
-        provider_error_code,
+        "Question answering failed.",
+        extra={
+            "event": "question_answering_failed",
+            "stage": exception.stage,
+            "exception_type": type(exception).__name__,
+            "exception_chain": exception_types,
+            "provider_status_code": provider_status_code,
+            "provider_request_id": provider_request_id,
+            "provider_error_code": provider_error_code,
+        },
     )
 
 

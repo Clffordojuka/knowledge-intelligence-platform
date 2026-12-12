@@ -1,3 +1,4 @@
+
 import logging
 from contextlib import asynccontextmanager
 
@@ -7,6 +8,8 @@ from fastapi.responses import JSONResponse
 from app.api.routes.documents import router as documents_router
 from app.api.routes.questions import router as questions_router
 from app.core.config import settings
+from app.core.logging import configure_logging
+from app.core.request_context import RequestCorrelationMiddleware
 from app.generation.dependencies import (
     close_generation_provider,
     create_generation_service,
@@ -19,15 +22,54 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Manage application-scoped generation provider resources."""
 
+    configure_logging()
+
+    logger.info(
+        "Application startup initiated.",
+        extra={
+            "event": "application_startup",
+            "service": settings.app_name,
+            "environment": settings.environment,
+        },
+    )
+
     generation_service, generation_provider = create_generation_service()
 
     app.state.generation_service = generation_service
     app.state.generation_provider = generation_provider
 
+    logger.info(
+        "Application startup completed.",
+        extra={
+            "event": "application_started",
+            "service": settings.app_name,
+            "environment": settings.environment,
+        },
+    )
+
     try:
         yield
     finally:
-        await close_generation_provider(generation_provider)
+        try:
+            await close_generation_provider(generation_provider)
+        except Exception as exception:
+            logger.error(
+                "Application shutdown encountered an error.",
+                extra={
+                    "event": "application_shutdown_failed",
+                    "service": settings.app_name,
+                    "exception_type": type(exception).__name__,
+                },
+            )
+            raise
+        else:
+            logger.info(
+                "Application shutdown completed.",
+                extra={
+                    "event": "application_stopped",
+                    "service": settings.app_name,
+                },
+            )
 
 
 async def handle_unhandled_exception(
@@ -36,16 +78,30 @@ async def handle_unhandled_exception(
 ) -> JSONResponse:
     """Log safe diagnostic metadata and return a generic server error."""
 
+    correlation_id = getattr(request.state, "correlation_id", None)
+
     logger.error(
-        ("Unhandled application error. method=%s path=%s exception_type=%s"),
+        "Unhandled application error. method=%s path=%s exception_type=%s",
         request.method,
         request.url.path,
         type(exception).__name__,
+        extra={
+            "event": "unhandled_application_error",
+            "method": request.method,
+            "path": request.url.path,
+            "exception_type": type(exception).__name__,
+            "correlation_id": correlation_id,
+        },
     )
+
+    response_headers = {}
+    if correlation_id is not None:
+        response_headers["X-Correlation-ID"] = correlation_id
 
     return JSONResponse(
         status_code=500,
         content={"detail": "An unexpected internal server error occurred."},
+        headers=response_headers,
     )
 
 
@@ -55,6 +111,8 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+app.add_middleware(RequestCorrelationMiddleware)
 
 app.add_exception_handler(Exception, handle_unhandled_exception)
 

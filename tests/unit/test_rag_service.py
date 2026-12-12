@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.request_context import reset_correlation_id, set_correlation_id
 from app.generation.pricing import GenerationCostEstimate
 from app.generation.rag_service import (
     INSUFFICIENT_EVIDENCE_ANSWER,
@@ -416,14 +417,19 @@ def test_logs_one_successful_completion_with_stage_timings(
     retrieval_result: RetrievalPipelineResult,
     caplog,
 ) -> None:
+    correlation_id = "rag-success-request-123"
     output = GenerationOutput(
         answer="A valid national identity document is required.",
         citation_ids=("C1",),
     )
     service, _, _ = make_service(retrieval_result, output)
 
-    with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
-        response = asyncio.run(service.answer(QUESTION))
+    token = set_correlation_id(correlation_id)
+    try:
+        with caplog.at_level(logging.INFO, logger=RAG_LOGGER):
+            response = asyncio.run(service.answer(QUESTION))
+    finally:
+        reset_correlation_id(token)
 
     records = get_completion_records(caplog)
 
@@ -434,6 +440,7 @@ def test_logs_one_successful_completion_with_stage_timings(
     assert record.levelno == logging.INFO
     assert record.status == "success"
     assert record.outcome == "answered"
+    assert record.correlation_id == correlation_id
     assert record.retrieval_ms == 10.0
     assert record.retrieval_pipeline_ms == 13.0
     assert record.expansion_ms == 2.0
@@ -448,6 +455,10 @@ def test_logs_one_successful_completion_with_stage_timings(
     assert record.total_ms is not None
     assert record.failed_stage is None
     assert record.exception_type is None
+
+    # Questions and generated answers must never be included in RAG events.
+    assert QUESTION not in caplog.text
+    assert output.answer not in caplog.text
 
 
 def test_logs_insufficient_evidence_completion(
@@ -520,6 +531,7 @@ def test_logs_generation_abstention_as_insufficient_evidence(
 def test_logs_one_safe_failure_event(
     caplog,
 ) -> None:
+    correlation_id = "rag-failure-request-456"
     service, _, _ = make_service(
         retrieval_result=None,
         retrieval_error=RetrievalPipelineError(
@@ -528,9 +540,13 @@ def test_logs_one_safe_failure_event(
         ),
     )
 
-    with caplog.at_level(logging.ERROR, logger=RAG_LOGGER):
-        with pytest.raises(RAGServiceError):
-            asyncio.run(service.answer(QUESTION))
+    token = set_correlation_id(correlation_id)
+    try:
+        with caplog.at_level(logging.ERROR, logger=RAG_LOGGER):
+            with pytest.raises(RAGServiceError):
+                asyncio.run(service.answer(QUESTION))
+    finally:
+        reset_correlation_id(token)
 
     records = get_completion_records(caplog)
 
@@ -541,6 +557,7 @@ def test_logs_one_safe_failure_event(
     assert record.outcome == "failed"
     assert record.failed_stage == "retrieval"
     assert record.exception_type == "RAGServiceError"
+    assert record.correlation_id == correlation_id
     assert record.total_ms is not None
 
     # Request text and exception details must not leak into the event.

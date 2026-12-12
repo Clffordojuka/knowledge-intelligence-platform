@@ -1,3 +1,4 @@
+
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -7,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.request_context import get_correlation_id
 from app.generation.base import GenerationProviderNotConfiguredError
 from app.generation.citations import (
     CitationConstructionError,
@@ -288,6 +290,7 @@ class RAGService:
         event_data = {
             "event": "rag_request_completed",
             "status": "error" if diagnostics.outcome == "failed" else "success",
+            "correlation_id": get_correlation_id(),
             **asdict(diagnostics),
         }
 
