@@ -9,4 +9,7 @@ from app.core.config import settings
 def get_qdrant_client() -> QdrantClient:
     """Return a shared Qdrant client instance."""
 
-    return QdrantClient(url=settings.qdrant_url)
+    return QdrantClient(
+        url=settings.qdrant_url,
+        timeout=settings.qdrant_timeout_seconds,
+    )

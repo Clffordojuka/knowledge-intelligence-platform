@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     postgres_db: str = "knowledge_db"
     postgres_user: str = "kip_user"
     postgres_password: str = "local_dev_password"
+    postgres_connect_timeout_seconds: int = Field(default=5, ge=1)
+    postgres_health_check_timeout_ms: int = Field(default=2000, gt=0)
 
     # Embedding configuration
     embedding_model_name: str = "BAAI/bge-small-en-v1.5"
@@ -32,6 +34,7 @@ class Settings(BaseSettings):
     # Vector database configuration
     qdrant_collection_name: str = "kip_document_chunks"
     qdrant_url: str = "http://localhost:6333"
+    qdrant_timeout_seconds: int = Field(default=5, ge=1)
 
     # Document upload configuration
     max_upload_size_bytes: int = 10 * 1024 * 1024
@@ -137,7 +140,8 @@ class Settings(BaseSettings):
     @field_validator("evaluation_model", mode="before")
     @classmethod
     def normalize_empty_evaluation_model(cls, value):
-        """Treat an empty evaluation model as a request to use the generation model."""
+        """Treat an empty environment variable as a request to use the
+        generation model."""
         if isinstance(value, str) and not value.strip():
             return None
         return value

@@ -50,6 +50,9 @@ SAFE_EXTRA_FIELDS = frozenset(
         "cost_estimate_status",
         "service",
         "environment",
+        "dependency",
+        "postgres_status",
+        "qdrant_status",
     }
 )
 

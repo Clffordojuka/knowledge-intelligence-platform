@@ -15,6 +15,9 @@ database_url = URL.create(
 engine = create_engine(
     database_url,
     pool_pre_ping=True,
+    connect_args={
+        "connect_timeout": settings.postgres_connect_timeout_seconds,
+    },
 )
 
 SessionLocal = sessionmaker(
