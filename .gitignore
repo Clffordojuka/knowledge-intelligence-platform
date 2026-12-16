@@ -24,3 +24,5 @@ htmlcov/
 
 # Logs
 *.log
+# Local performance and diagnostic artifacts
+logs/
