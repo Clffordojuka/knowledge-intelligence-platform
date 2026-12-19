@@ -1,985 +1,1090 @@
 # Knowledge Intelligence Platform (KIP)
 
-A modular, evaluation-driven Retrieval-Augmented Generation (RAG)
-platform for asking natural-language questions over organizational
-documents and receiving answers grounded in traceable source passages.
+**Evidence before answers.**
 
-> **Project status:** The document-ingestion, hybrid-retrieval,
-> context-management, evaluation, provider-independent generation
-> contracts, citation validation, RAG orchestration, and FastAPI
-> question endpoint foundations are implemented. A concrete LLM provider
-> has **not** yet been configured. Consequently, the question-answering
-> API is integrated, but real generated answers are not available until
-> the next milestone connects a provider.
+A modular, evaluation-driven Retrieval-Augmented Generation (RAG) platform for searching organizational documents and answering natural-language questions with traceable source citations.
 
-------------------------------------------------------------------------
+> **Project status — December 19, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are implemented and production-build validated. Live frontend-to-backend integration is the next phase.
+>
+> Engineering baseline: `de89f73` (Milestones 3.21.1–3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). This is a development-stage platform, not a production-certified or multi-tenant service.
 
 ## Table of contents
 
--   [Overview](#overview)
--   [Problem and design goals](#problem-and-design-goals)
--   [Current capabilities](#current-capabilities)
--   [Architecture](#architecture)
--   [End-to-end workflows](#end-to-end-workflows)
--   [Technology stack](#technology-stack)
--   [Repository structure](#repository-structure)
--   [Getting started](#getting-started)
--   [Configuration](#configuration)
--   [Database and document lifecycle](#database-and-document-lifecycle)
--   [Retrieval design](#retrieval-design)
--   [Context management](#context-management)
--   [Evaluation and engineering
-    decisions](#evaluation-and-engineering-decisions)
--   [API overview](#api-overview)
--   [Testing and code quality](#testing-and-code-quality)
--   [Security and operational
-    considerations](#security-and-operational-considerations)
--   [Roadmap](#roadmap)
--   [Current limitations](#current-limitations)
+- [Overview and design goals](#overview-and-design-goals)
+- [Engineering highlights](#engineering-highlights)
+- [System architecture](#system-architecture)
+- [Technology stack](#technology-stack)
+- [Document ingestion and storage](#document-ingestion-and-storage)
+- [Retrieval and context management](#retrieval-and-context-management)
+- [Grounded generation and citations](#grounded-generation-and-citations)
+- [Evaluation framework](#evaluation-framework)
+- [Benchmark results](#benchmark-results)
+- [Reliability and observability](#reliability-and-observability)
+- [Performance engineering](#performance-engineering)
+- [API reference](#api-reference)
+- [Frontend workspace](#frontend-workspace)
+- [Repository structure](#repository-structure)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Testing and validation](#testing-and-validation)
+- [Security and current limitations](#security-and-current-limitations)
+- [Engineering roadmap](#engineering-roadmap)
+- [Development workflow](#development-workflow)
 
-------------------------------------------------------------------------
+## Overview and design goals
 
-## Overview
+Organizations often store important knowledge in PDFs, policies, standard operating procedures, compliance documents and internal manuals. Conventional keyword search can miss relevant passages when users phrase questions differently from the documents; unsupported LLM answers introduce a different risk.
 
-Organizations often store important operational knowledge in PDFs,
-policies, standard operating procedures, compliance documents, and
-internal manuals. Finding the right passage across these materials can
-be slow, and conventional keyword search may miss relevant passages when
-users phrase questions differently from the source documents.
+KIP addresses these problems by ingesting documents, indexing searchable passages, combining semantic and lexical retrieval, constructing a bounded evidence context, and returning generated answers with application-validated source references. An insufficient-evidence response is preferred when the available material cannot support an answer.
 
-KIP is being built to address this problem. It ingests documents,
-extracts and chunks their text, indexes passages for semantic and
-lexical retrieval, combines retrieval signals, assembles a bounded
-evidence context, and prepares that evidence for grounded answer
-generation with source citations.
+The initial product hypothesis is an internal knowledge assistant for document-heavy organizations, including financial institutions. Example workflows include finding credit-policy requirements, locating loan-operations procedures, and inspecting compliance or risk-management guidance. KIP supports human decision-making; it is not an autonomous compliance authority or a substitute for professional judgment.
 
-The initial product hypothesis is an internal knowledge assistant for
-document-heavy organizations, including financial institutions.
-Potential use cases include finding credit-policy requirements, locating
-operational procedures, and retrieving relevant compliance guidance. The
-system is intended to support human decision-making, not replace
-professional judgment or act as an autonomous compliance authority.
+The design is guided by the following principles:
 
-## Problem and design goals
+1. **Evidence first:** preserve traceability from an answer to documents, sections, pages and chunks.
+2. **Separate retrieval from generation:** measure retrieval independently of model writing quality.
+3. **Complementary search:** combine semantic similarity with lexical matching rather than relying on one retrieval signal.
+4. **Bounded context:** remove redundant overlap and enforce a context budget.
+5. **Replaceable providers:** keep retrieval, prompting, citation validation and provider integration behind distinct contracts.
+6. **Evaluation-driven decisions:** preserve benchmark artifacts, test failure modes and compare configurations before changing defaults.
+7. **Operational visibility:** instrument latency, failure stages, dependency health, token usage and estimated cost without exposing sensitive request content in routine logs.
+8. **Incremental delivery:** keep the MVP modular while explicitly tracking deferred security, persistence, concurrency and deployment requirements.
 
-The project follows these engineering principles:
+## Engineering highlights
 
-1.  **Ground answers in source evidence.** Generated answers should be
-    supported by retrieved passages and expose their provenance.
-2.  **Separate retrieval from generation.** Retrieval quality must be
-    measurable independently of an LLM's writing quality.
-3.  **Use complementary search methods.** Semantic retrieval handles
-    conceptual similarity; BM25 supports exact terms and identifiers.
-4.  **Preserve provenance.** Documents, chunks, sections, pages, and
-    citation references should remain traceable through the pipeline.
-5.  **Control context size.** Remove redundant overlap and enforce a
-    global context budget before generation.
-6.  **Keep provider integration replaceable.** The generation layer uses
-    a provider-independent interface.
-7.  **Build incrementally and test boundaries.** Each subsystem has
-    focused unit or integration tests.
-8.  **Avoid premature enterprise complexity.** The current
-    implementation is an MVP foundation; production-grade identity,
-    tenant isolation, background workers, and operational controls
-    remain future work.
+| Area | Implemented capability |
+|---|---|
+| Document processing | PDF/TXT ingestion, size and type validation, SHA-256 deduplication, source storage, extraction and provenance |
+| Chunking | Character-based and section-aware strategies; section-aware ingestion through the upload API |
+| Search | Local Sentence Transformer embeddings, Qdrant semantic retrieval, PostgreSQL-backed BM25 and weighted Reciprocal Rank Fusion |
+| Context | Optional reranking, neighboring-chunk expansion, experimental context selection and deduplicated context assembly |
+| Generation | OpenAI Responses API integration behind a provider-independent service, structured outputs, configurable timeouts and retries |
+| Grounding | Evidence construction, citation registry, citation-ID validation and explicit abstention |
+| Evaluation | Retrieval benchmarks, chunking-invariant analysis, 30-case deterministic answer-quality evaluation and opt-in semantic judging |
+| Observability | Stage latency, model token usage, optional cost estimates, structured JSON events and request correlation |
+| Reliability | Independent processing/indexing states, indexing retry, safe API errors, application lifecycle and dependency readiness |
+| Frontend | Six-route Next.js workspace, responsive navigation, light/dark/system themes and reusable page layouts |
 
-------------------------------------------------------------------------
+### Validation snapshot
 
-## Current capabilities
+| Evidence | Result |
+|---|---|
+| Latest confirmed backend regression baseline | 866 passing tests (previous full-suite run) |
+| Test inventory verified during documentation audit | 866 tests collected in 59 tracked test files |
+| Frontend development browser acceptance | 12/12 |
+| Production HTTP smoke tests | 6/6 |
+| Production browser smoke tests | 7/7 |
+| Frontend production build | Passed; 9/9 static pages generated |
+| December 18 answer-quality benchmark | 30 cases; 25 assessable for answer-versus-abstention behavior |
 
-### Implemented
+The test collection check was not a fresh full-suite execution. Frontend checks validate the application shell, not backend integration. Benchmark results and limitations are explained below.
 
--   FastAPI application foundation and health endpoint.
--   Docker Compose services for PostgreSQL and Qdrant.
--   Environment-based application settings.
--   SQLAlchemy models and Alembic migrations for documents and chunks.
--   PDF and UTF-8 text document ingestion.
--   File validation, SHA-256 duplicate detection, safe file persistence,
-    and processing status tracking.
--   PDF/text extraction with page provenance where available.
--   Text cleaning and configurable character-based chunking.
--   Experimental section-aware chunking with section-title metadata.
--   Sentence Transformer embeddings using `BAAI/bge-small-en-v1.5` (384
-    dimensions).
--   Qdrant vector indexing with document and chunk metadata.
--   PostgreSQL-backed BM25 lexical retrieval.
--   Semantic retrieval, Reciprocal Rank Fusion (RRF), hybrid retrieval,
-    and optional cross-encoder reranking.
--   Optional adjacent-chunk context expansion.
--   Deduplicated context assembly with a global character budget.
--   Retrieval benchmark datasets and separate evaluation reports.
--   Provider-independent generation request/output contracts.
--   Grounded prompt construction.
--   Citation bundle construction and citation-ID validation.
--   End-to-end RAG service orchestration.
--   FastAPI question endpoint and integration tests.
--   Unit, integration, and linting test configuration.
+## System architecture
 
-### Not yet implemented
+### High-level architecture
 
--   A concrete hosted or local LLM provider adapter.
--   Live structured-output generation against a provider.
--   A user-facing Streamlit interface.
--   Authentication, authorization, document-level access control, and
-    tenant isolation.
--   Durable background processing for ingestion and indexing.
--   Production monitoring, deployment hardening, and load testing.
-
-------------------------------------------------------------------------
-
-## Architecture
-
-### High-level system architecture
-
-``` mermaid
+```mermaid
 flowchart TB
-    U[User / Client] --> API[FastAPI]
-    API --> ING[Document Ingestion]
-    API --> QA[Question Answering Endpoint]
-
-    ING --> VAL[File Validation and Storage]
-    VAL --> EXT[PDF / TXT Extraction]
-    EXT --> CLEAN[Text Cleaning]
-    CLEAN --> CHUNK[Chunking]
-    CHUNK --> PG[(PostgreSQL)]
-    CHUNK --> EMB[Embedding Service]
-    EMB --> QD[(Qdrant Vector Store)]
-
-    QA --> RET[Retrieval Pipeline]
-    RET --> SEM[Semantic Search]
-    RET --> BM[BM25 Search]
-    SEM --> FUS[Reciprocal Rank Fusion]
-    BM --> FUS
-    FUS --> RR[Optional Cross-Encoder Reranking]
-    RR --> EXP[Optional Context Expansion]
-    EXP --> ASM[Deduplicated Context Assembly]
-    ASM --> CIT[Citation Bundle]
-    CIT --> GEN[Generation Service Interface]
-    GEN -. provider adapter to be added .-> LLM[LLM Provider]
-    LLM --> CV[Generation and Citation Validation]
-    CV --> RESP[Structured Answer Response]
+    UI["Next.js workspace<br/>Application shell implemented"]
+    API["FastAPI application<br/>Request correlation and error handling"]
+    UI -. "Live HTTP integration pending" .-> API
+    API --> DOC["Document ingestion API"]
+    API --> QA["Question answering API"]
+    API --> HEALTH["Liveness and dependency readiness"]
+    DOC --> EX["Validation, storage, extraction,<br/>cleaning and chunking"]
+    EX --> PG[("PostgreSQL")]
+    EX --> EMB["Sentence Transformer embeddings"]
+    EMB --> QD[("Qdrant")]
+    EX --> FS[("Local source files")]
+    QA --> RET["Hybrid retrieval"]
+    RET <--> PG
+    RET <--> QD
+    RET --> CTX["Expansion, optional selection,<br/>deduplicated context assembly"]
+    CTX --> GEN["Generation service and<br/>evidence/citation registry"]
+    GEN <--> LLM["OpenAI provider"]
+    GEN --> CV["Output and citation validation"]
+    CV --> RESP["Structured answer or abstention"]
     RESP --> API
+    HEALTH --> PG
+    HEALTH --> QD
+    API -. "Operational events" .-> OBS["JSON logs, latency,<br/>token usage and estimated cost"]
+    QA -. "Benchmark requests" .-> EVAL["Retrieval and answer-quality evaluation"]
 ```
 
-The diagram shows the intended complete request path. The provider
-adapter and live LLM call are the remaining integration step; the
-current application uses an unconfigured provider placeholder that
-reports provider unavailability.
+The backend exposes a working HTTP API, subject to local service availability and valid generation-provider configuration. The frontend currently supplies navigation and presentational page foundations; it does not yet consume live document, answer or health data.
+
+Observability spans the application and request lifecycle. Evaluation is a separate engineering workflow, not an additional LLM judge call on every user question.
 
 ### Storage responsibilities
 
-``` mermaid
-flowchart LR
-    DOC[Uploaded document] --> META[PostgreSQL]
-    DOC --> FILE[Local document storage]
-    META --> CHUNKS[Chunk records]
-    CHUNKS --> IDS[Stable document and chunk UUIDs]
-    IDS --> VECTOR[Qdrant points]
-    CHUNKS --> LEX[BM25 corpus at query time]
-    VECTOR --> SEM[Semantic candidates]
-    LEX --> KEY[Lexical candidates]
-    SEM --> RRF[Hybrid fusion]
-    KEY --> RRF
-```
+- **PostgreSQL:** canonical document metadata, processing/indexing status, chunk text and provenance.
+- **Qdrant:** embedding vectors and searchable payload metadata for semantic retrieval.
+- **Local filesystem:** uploaded source files in the development environment.
+- **BM25:** lexical corpus assembled at query time from eligible PostgreSQL chunks.
+- **Evaluation artifacts:** version-controlled benchmark datasets, synthetic source documents and selected JSON reports under `data/evaluation/`.
 
--   **PostgreSQL** is the canonical relational store for document
-    metadata, processing/indexing state, chunk text, and provenance.
--   **Qdrant** stores embedding vectors and searchable payload metadata
-    for semantic retrieval.
--   **Local file storage** holds uploaded source files in the current
-    development implementation.
--   **BM25** currently builds its lexical corpus from eligible
-    PostgreSQL chunk records at query time.
-
-PostgreSQL and Qdrant share stable document and chunk identifiers. This
-allows retrieved vector points to be associated with canonical
-relational records and source provenance.
-
-------------------------------------------------------------------------
-
-## End-to-end workflows
-
-### 1. Document ingestion and indexing
-
-``` mermaid
-flowchart TD
-    A[Upload PDF or TXT] --> B{Validate file}
-    B -- Invalid --> X[Return validation error]
-    B -- Valid --> C[Calculate SHA-256]
-    C --> D{Duplicate content?}
-    D -- Yes --> Y[Return duplicate response]
-    D -- No --> E[Persist source file]
-    E --> F[Create document record: pending]
-    F --> G[Extract text and page information]
-    G --> H[Clean extracted text]
-    H --> I[Split into chunks]
-    I --> J[Persist chunks and metadata]
-    J --> K[Set document processing status: completed]
-    K --> L[Build enriched embedding text]
-    L --> M[Generate embeddings]
-    M --> N[Upsert points into Qdrant]
-    N --> O[Set indexing status: completed]
-    G -. extraction failure .-> P[Mark processing failed]
-    M -. indexing failure .-> Q[Mark indexing failed]
-```
-
-The ingestion implementation validates supported file types and content,
-enforces upload-size constraints, detects duplicate file content by
-SHA-256, and writes files using a temporary-file/atomic-replacement
-approach. PDF extraction preserves page numbers. TXT extraction uses
-strict UTF-8 handling (including UTF-8 BOM support).
-
-Processing and indexing are tracked separately:
-
--   `status` describes document extraction and chunk persistence.
--   `indexing_status` describes vector-indexing progress.
-
-This separation allows a document to be successfully processed even if
-vector indexing subsequently fails and needs to be retried.
-
-### 2. Question answering and retrieval
-
-``` mermaid
-flowchart TD
-    A[Question and optional document filter] --> B[Hybrid retrieval orchestration]
-    B --> C[Semantic search in Qdrant]
-    B --> D[BM25 search in PostgreSQL]
-    C --> E[Reciprocal Rank Fusion]
-    D --> E
-    E --> F{Reranking enabled?}
-    F -- Yes --> G[Cross-encoder reranking]
-    F -- No --> H[Keep fused ranking]
-    G --> I[Optional adjacent-context expansion]
-    H --> I
-    I --> J[Deduplicate overlap and assemble context]
-    J --> K{Evidence available?}
-    K -- No --> L[Insufficient-evidence response]
-    K -- Yes --> M[Build citation bundle]
-    M --> N[Build grounded generation request]
-    N --> O[Generation provider]
-    O --> P[Validate citation IDs and output]
-    P --> R[Structured answer with citations]
-```
-
-The retrieval pipeline can filter by one document or a set of documents.
-It combines semantic and lexical candidates using RRF, optionally
-reranks the fused results, optionally expands retrieved passages with
-neighboring chunks, and assembles a deduplicated evidence context
-subject to a global character limit.
-
-If no usable evidence is retrieved, the RAG service can return an
-insufficient-evidence response without invoking generation.
-
-### 3. Evidence and citation flow
-
-``` mermaid
-flowchart LR
-    A[Assembled context source] --> B[Assign citation ID: C1, C2, ...]
-    B --> C[Generation evidence]
-    B --> D[Citation metadata]
-    C --> E[LLM output references citation IDs]
-    D --> F[Available citation registry]
-    E --> G[Validate referenced IDs]
-    F --> G
-    G --> H[Return only validated citations]
-```
-
-Each citation is associated with source metadata including document ID,
-filename, optional section title, page range, chunk IDs, and the exact
-evidence text included in the assembled context. The model is expected
-to return citation IDs, not invent document metadata. The application
-validates those IDs against the citation registry before returning the
-response.
-
-------------------------------------------------------------------------
+PostgreSQL records and Qdrant points share stable document and chunk identifiers. This supports provenance resolution and repeatable indexing, but the stores do not participate in a single distributed transaction. Consistency and recovery across stores remain operational concerns.
 
 ## Technology stack
 
-  Area                  Technology
-  --------------------- ----------------------------------------
-  Language              Python 3.11
-  API                   FastAPI, Uvicorn
-  Configuration         Pydantic Settings, python-dotenv
-  Relational database   PostgreSQL 16
-  ORM and migrations    SQLAlchemy 2, Alembic
-  Database driver       psycopg 3
-  Vector database       Qdrant
-  Embeddings            Sentence Transformers
-  Embedding model       `BAAI/bge-small-en-v1.5`
-  Lexical retrieval     `rank-bm25`
-  Hybrid fusion         Reciprocal Rank Fusion (RRF)
-  Optional reranking    `cross-encoder/ms-marco-MiniLM-L-6-v2`
-  Document extraction   pypdf, Python text handling
-  Testing               pytest, HTTPX
-  Linting               Ruff
-  Local services        Docker Compose
+| Layer | Technology |
+|---|---|
+| Backend language | Python 3.11 |
+| API | FastAPI, Uvicorn, Pydantic / Pydantic Settings |
+| Relational data | PostgreSQL 16, SQLAlchemy 2, psycopg 3, Alembic |
+| Vector data | Qdrant and qdrant-client |
+| Embeddings | Sentence Transformers; `BAAI/bge-small-en-v1.5` (384 dimensions) |
+| Lexical retrieval | `rank-bm25` |
+| Fusion | Weighted Reciprocal Rank Fusion (RRF) |
+| Optional reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Generation and semantic judge | OpenAI SDK and Responses API |
+| File extraction | pypdf, Python UTF-8 text handling |
+| Backend testing and linting | pytest, HTTPX, Ruff |
+| Local infrastructure | Docker Compose |
+| Frontend framework | Next.js 16.5.3 (App Router), React 19.3.1 |
+| Frontend language and styling | TypeScript, Tailwind CSS v4, Geist typography |
+| UI components | shadcn/ui, Base UI, Lucide React |
+| State and appearance foundations | TanStack Query, next-themes |
+| Frontend tooling | Turbopack, ESLint, npm lockfile |
 
-------------------------------------------------------------------------
+Backend dependency ranges are maintained in [requirements.txt](requirements.txt) and [requirements-dev.txt](requirements-dev.txt). Frontend packages and resolved versions are maintained in [frontend/package.json](frontend/package.json) and [frontend/package-lock.json](frontend/package-lock.json).
+
+## Document ingestion and storage
+
+### Processing workflow
+
+```mermaid
+flowchart TD
+    A["Upload PDF or TXT"] --> B{"Valid file and size?"}
+    B -- No --> X["Reject upload"]
+    B -- Yes --> C["Compute SHA-256"]
+    C --> D{"Duplicate content?"}
+    D -- Yes --> Y["409 Conflict"]
+    D -- No --> E["Persist source file and document"]
+    E --> F["Extract text and page information"]
+    F --> G["Clean and split into chunks"]
+    G --> H["Persist chunks and provenance"]
+    H --> I["Processing completed"]
+    I --> J["Enrich embedding text and embed chunks"]
+    J --> K["Upsert Qdrant points"]
+    K --> L["Indexing completed"]
+    F -. "Processing failure" .-> M["Processing failed; 422"]
+    G -. "Processing failure" .-> M
+    J -. "Indexing failure" .-> N["Indexing failed"]
+    K -. "Indexing failure" .-> N
+    N --> O["201 with failed indexing status"]
+    O --> P["Retry indexing via API"]
+    P --> J
+```
+
+The ingestion implementation validates supported file types and content, enforces the configured upload-size limit (10 MiB by default), detects duplicate file content by SHA-256 and uses temporary-file/atomic-replacement storage. PDF extraction preserves page information; text files are decoded using strict UTF-8 handling, including BOM support. Image-only PDFs without extractable text are not supported by OCR in this implementation.
+
+### Chunking strategies
+
+- **Character-based:** the reusable chunking configuration defaults to this strategy. The development baseline uses 800 characters with 120 characters of overlap.
+- **Section-aware:** recognizes numbered headings, retains section boundaries where possible and propagates section titles to continuation chunks. Oversized sections are split using overlapping chunks; documents without recognized headings fall back to character-based chunking.
+
+**Current upload behavior:** `POST /documents` explicitly selects `ChunkingConfig(strategy="section_aware")`, even though the general-purpose chunker default remains character-based. Earlier retrieval experiments evaluated both strategies; new uploads and historical experimental corpora must not be treated as identical collections.
+
+Section titles and document context enrich embedding text; BM25 also searches section-title metadata while preserving original chunk content in results.
+
+### Relational data model
+
+| Entity | Responsibilities |
+|---|---|
+| Document | UUID, filename, content type, size, SHA-256, source storage path, processing/indexing status, page and extracted-character counts, error metadata and timestamps |
+| Chunk | UUID, parent document, unique per-document chunk index, text, optional section title, page range, character offsets and timestamp |
+
+The document-to-chunk relationship uses cascading relational deletion. A relational cascade alone does not guarantee deletion of corresponding source files or vector points.
+
+Alembic migrations:
+
+| Revision | Change |
+|---|---|
+| `e84100357196` | Create documents and chunks |
+| `4b8f2c1d6a90` | Add document indexing status |
+| `fd843bed43fe` | Add indexing-status constraint |
+| `3e8ce9228674` | Add section title to chunks |
+
+### Independent lifecycle states
+
+Both `status` (document processing) and `indexing_status` (vector indexing) use pending, processing, completed and failed states.
+
+Processing success is not the same as indexing success. An upload can return HTTP 201 with `status: completed` and `indexing_status: failed`. The caller must inspect both states; the indexing retry endpoint supports recovery for a processed document.
+
+Vector indexing uses stable chunk UUIDs for point identifiers and repeatable upserts. Development consistency audits identified and removed orphan vector points; this manual audit does not mean continuous reconciliation is implemented. Durable workers, automated cross-store recovery and safe end-to-end deletion remain future work.
+
+## Retrieval and context management
+
+### Hybrid retrieval workflow
+
+```mermaid
+flowchart TD
+    Q["Question with optional document scope"] --> S["Semantic search in Qdrant"]
+    Q --> B["BM25 over PostgreSQL chunks"]
+    S --> F["Weighted RRF"]
+    B --> F
+    F --> R{"Reranking enabled?"}
+    R -- Yes --> CE["Cross-encoder reranker"]
+    R -- No --> EX["Optional context expansion"]
+    CE --> EX
+    EX --> SEL["Optional relevance-based context selection"]
+    SEL --> ASM["Ordered, deduplicated context assembly"]
+    ASM --> E{"Usable evidence?"}
+    E -- No --> AB["Insufficient evidence"]
+    E -- Yes --> CIT["Citation bundle and grounded generation"]
+```
+
+### Semantic search and BM25
+
+The semantic path embeds the query using the configured local Sentence Transformer and searches the Qdrant collection using cosine similarity. The lexical path tokenizes the query and builds a BM25 corpus from eligible, processed documents in PostgreSQL. Both paths support single-document and multiple-document scope filters.
+
+Query instruction prefixes have been evaluated but are not enabled by default. The cross-encoder can rerank fused candidates when enabled. It adds inference cost and its scores are ranking signals, not calibrated probabilities.
+
+### Weighted Reciprocal Rank Fusion
+
+Semantic similarity and BM25 scores are not directly comparable. RRF combines ranked lists instead of comparing raw scores:
+
+```math
+\operatorname{RRF}(d) = \sum_{r \in R: d \in r} \frac{w_r}{k + \operatorname{rank}_r(d)}
+```
+
+Here, `r` is a ranked retriever result list, `w_r` its positive weight, and `k = 60` the default fusion constant. A document absent from a list makes no contribution from that list. The implementation fuses chunk candidates; the notation above uses `d` for a ranked candidate.
+
+### Current retrieval configuration
+
+The table records the defaults declared by `RetrievalPipelineConfig` in [app/retrieval/pipeline.py](app/retrieval/pipeline.py) at the documentation baseline. Experimental reports can record different configurations.
+
+| Parameter | Default |
+|---|---:|
+| `retrieval_limit` | 10 |
+| `candidate_limit` | 20 |
+| `semantic_weight` | 1.0 |
+| `bm25_weight` | 1.0 |
+| `rerank` | false |
+| `expand_context` | true |
+| `expansion_before` | 1 |
+| `expansion_after` | 1 |
+| `max_expanded_context_chars` | 4,000 |
+| `context_selection_enabled` | false |
+| `selection_max_context_chars` | 8,000 |
+| `max_context_chars` | 12,000 |
+| `max_overlap_chars` | 1,000 |
+
+### Context expansion, selection and assembly
+
+Context expansion restores neighboring passages from the same document and section without jumping across a section boundary or noncontiguous repeated section heading. Expansion can improve evidence completeness but can also introduce irrelevant text or consume context budget.
+
+Optional context selection ranks expanded contexts using query relevance and a separate character budget, preserves retrieval order after selection, and remains an experimental, opt-in stage. It is disabled by default.
+
+Context assembly:
+
+- Consolidates chunk lookups and preserves retrieval priority.
+- Deduplicates chunk IDs across expanded results.
+- Removes exact overlapping suffix/prefix text from neighboring chunks of the same document and section.
+- Adds source headers and section provenance.
+- Enforces a global character budget, including separators and headers.
+- Truncates final included evidence when needed without leaving an orphan header.
+- Preserves the precise included evidence text for citation construction.
+
+The current context limits are measured in characters, not model tokens. Provider output-token limits are configured separately. Tokenizer-aware context packing is future work.
+
+## Grounded generation and citations
+
+### Provider architecture
+
+Milestone 3.18 integrated a concrete OpenAI provider into the existing provider-independent generation layer.
+
+The FastAPI application lifespan creates and retains the generation service and provider, initializes logging, and closes the provider's asynchronous client on shutdown. The request-level RAG service coordinates retrieval and generation while reusing this application-scoped generation service.
+
+The generation contract separates:
+
+- `GenerationRequest`: normalized question and nonempty evidence passages identified by unique citation IDs.
+- `GenerationOutput`: answer text, citation IDs and insufficient-evidence indicator, plus optional internal usage and cost-estimate metadata.
+- `QuestionAnswerResponse`: public question, answer, response status and resolved citations.
+
+Provider implementation: [app/generation/providers/openai.py](app/generation/providers/openai.py). Configuration and lifecycle: [app/generation/dependencies.py](app/generation/dependencies.py).
+
+The OpenAI integration requests structured outputs, handles timeouts, configurable SDK retries, connection and provider HTTP errors, invalid or empty responses, refusals and incomplete outputs. Missing credentials select an unconfigured provider rather than silently generating unsupported answers. Requests that require generation with that provider can return HTTP 503.
+
+### Evidence and citation flow
+
+```mermaid
+flowchart LR
+    A["Assembled source text"] --> B["Citation registry: C1, C2, ..."]
+    B --> C["Grounded provider request"]
+    C --> D["Structured generation output"]
+    D --> E["Validate referenced IDs"]
+    B --> E
+    E --> F["Resolve canonical citation metadata"]
+    F --> G["Public answer and citations"]
+```
+
+The LLM references citation IDs rather than inventing document metadata. The application resolves known IDs to the file, section, page range, chunk IDs and exact evidence passage supplied to generation.
+
+When retrieval yields no usable evidence, the RAG service can abstain without calling the provider. Provider-declared insufficient evidence is also represented in the response contract. An answered response must contain citations.
+
+Citation validation establishes that referenced IDs correspond to available evidence; it does **not** independently prove that every answer claim is entailed by that evidence. Model-assisted semantic evaluation is a separate, opt-in evaluation capability.
+
+## Evaluation framework
+
+Evaluation was introduced before live generation to distinguish retrieval quality from answer quality. The repository keeps separate datasets and reports rather than overwriting earlier experiments.
+
+### Retrieval evaluation
+
+The initial synthetic benchmark uses five documents:
+
+- `credit_policy.txt`
+- `loan_operations_sop.txt`
+- `risk_management_policy.txt`
+- `compliance_policy.txt`
+- `general_office_procedures.txt` (distractor)
+
+Ten initial queries (`q001`–`q010`) cover verification, repayment capacity, credit history, approval escalation, auditability, missing documents, suspicious activity, disbursement, cross-document controls and a meeting-room question.
+
+Comparisons include semantic search, BM25, hybrid search, query instruction prefixes and optional cross-encoder reranking. Metrics include precision@k, recall@k, reciprocal rank, nDCG@k, evidence recall/MRR/hit rate and context coverage under character budgets. Repeated latency trials and warm-ups are evaluated separately.
+
+Chunking-invariant evaluation maps evidence phrases to source spans rather than relying solely on chunk identifiers. This allows comparisons across different chunking strategies. Context expansion and context assembly are assessed independently, including the effect of overlap removal and truncation on actual evidence included.
+
+### Deterministic answer-quality evaluation
+
+[Dataset v1.0](data/evaluation/answer_quality_dataset_v1.json) contains 30 cases over five synthetic documents:
+
+| Category | Cases | Expected behavior |
+|---|---:|---|
+| Direct factual | 8 | Answer |
+| Multi-part | 6 | Answer |
+| Cross-document | 5 | Answer |
+| Unanswerable | 6 | Insufficient evidence |
+| Ambiguous | 5 | Clarification required |
+| **Total** | **30** | **19 answerable, 6 unanswerable, 5 ambiguous** |
+
+The evaluator validates IDs, expected facts, corpus references and evidence phrases. It can run selected cases, record deterministic metrics, preserve diagnostics and refuse to overwrite existing report paths. Experimental filename aliases are mapped to logical benchmark filenames for scoring only; actual API citation filenames remain unchanged.
+
+| Metric | Interpretation |
+|---|---|
+| Behavior accuracy | Fraction of assessable cases matching expected answer-versus-abstention behavior |
+| Lexical fact coverage | Fraction of required facts whose normalized wording occurs as a contiguous phrase in the answer |
+| Expected-source precision | Fraction of unique cited logical filenames belonging to the expected-source set |
+| Expected-source recall | Fraction of expected logical filenames present among cited sources |
+| Evidence coverage | Fraction of expected evidence phrases found in citations from the corresponding logical file |
+
+The legacy `required_fact_coverage` field is an alias for lexical fact coverage. These are structural and lexical proxies, not semantic correctness, factual faithfulness or claim-level citation-relevance scores. Additional cited sources are not automatically irrelevant.
+
+The current public API supports only `answered` and `insufficient_evidence`. The five clarification-required cases are therefore excluded from deterministic behavior accuracy rather than counted as either correct or incorrect.
+
+### Opt-in semantic evaluation
+
+Milestone 3.19 added a provider-independent semantic judging contract, OpenAI judge adapter, structured assessment schemas and separate semantic-report orchestration.
+
+Semantic judging assesses required facts, generated claims, evidence support, citation relationships, document scope and abstention/clarification behavior. It validates returned fact/claim indices and citation references against the assessment input. Provider failures, refusals and incomplete output have explicit error handling.
+
+The judge is **not** part of ordinary question-answering requests. It is enabled explicitly for evaluation, requires live mode, and writes a distinct report from deterministic evaluation. Model-assisted judgments are not equivalent to independent human adjudication.
+
+### Running evaluation
+
+The CLI defaults to a safe dry run. Inspect its available options from the repository root:
+
+```powershell
+python -m scripts.evaluate_answer_quality --help
+python -m scripts.evaluate_answer_quality --chunking-strategy section_aware
+```
+
+For a small live run, prepare the expected indexed benchmark corpus, configure an appropriate provider and use a new output path:
+
+```powershell
+python -m scripts.evaluate_answer_quality --run-live --chunking-strategy section_aware --limit 3 --output data/evaluation/answer_quality_live_trial.json
+```
+
+For optional semantic assessment, supply a separate new report path:
+
+```powershell
+python -m scripts.evaluate_answer_quality --run-live --chunking-strategy section_aware --limit 3 --run-semantic-eval --output data/evaluation/answer_quality_live_semantic_trial.json --semantic-output data/evaluation/answer_quality_semantic_trial.json
+```
+
+Run evaluation only with synthetic or public data. Live generation and semantic assessment send requests to the configured provider and can incur charges. Existing report paths must not be reused.
+
+The CLI also supports `--case-ids`, `--retrieval-limit`, `--semantic-weight` and `--bm25-weight`. Verify server-side settings and the selected corpus before interpreting configuration comparisons. Recording CLI weights alone does not establish that the public API used those settings.
+
+Additional retrieval and context evaluation entry points are in [scripts/](scripts/), including `evaluate_retrieval.py`, `evaluate_context_expansion.py`, `evaluate_context_assembly.py`, `evaluate_answer_quality_retrieval_depth.py` and diagnostic scripts for `aq016` and `aq017`.
+
+## Benchmark results
+
+### Historical retrieval findings
+
+On the original five-document, ten-query synthetic benchmark:
+
+- Hybrid retrieval improved aggregate MRR from 0.90 (semantic only) to 0.95 and nDCG@5 from approximately 0.9101 to 0.9551.
+- Query instruction prefixes did not improve measured results and remained disabled.
+- Optional cross-encoder reranking provided a small nDCG improvement in one experiment, with added latency.
+- Character-based chunking was more consistent on first-stage ranking in initial comparisons; section-aware chunking sometimes improved evidence coverage under tighter context budgets.
+- Context expansion helped some evidence-ranking measures but could reduce evidence coverage under a strict 1,000-character budget.
+- Deduplicated assembly reduced repeated overlap and enforced the context budget.
+
+These are historical observations from a small synthetic benchmark. They are not guarantees for arbitrary corpora or a justification for treating every historical experiment as a current default.
+
+### Preserved full answer-quality baseline — December 18, 2026
+
+Report: [answer_quality_results_section_aware_full30_baseline_v1.json](data/evaluation/answer_quality_results_section_aware_full30_baseline_v1.json), committed in `4cbfd64`.
+
+The report records 30 live API requests over the five-document section-aware corpus, dataset v1.0. Its experiment metadata records retrieval limit 10, candidate limit 20, semantic/BM25 weights 2.0/0.5, no reranking, adjacent-chunk expansion enabled, context selection disabled and a 12,000-character final context budget.
+
+**Configuration caveat:** those recorded fusion weights differ from the 1.0/1.0 defaults declared by the current retrieval pipeline. The audit verified report metadata and code defaults but did not independently establish how the experimental weights were applied to every live API request. These results are a preserved benchmark, not a claim of exact reproducibility or proof that weighted fusion caused the measured outcomes.
+
+| Metric | Result | Denominator |
+|---|---:|---|
+| Behavior accuracy | 100% | 25 assessable cases |
+| Lexical fact coverage | 25.79% | 19 answerable cases |
+| Expected-source precision | 92.98% | 19 answerable cases |
+| Expected-source recall | 97.37% | 19 answerable cases |
+| Evidence coverage | 94.74% | 19 answerable cases |
+
+#### Category-level results
+
+| Category | Cases | Behavior accuracy | Lexical fact coverage | Source precision | Source recall | Evidence coverage |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct factual | 8 | 100% | 40.63% | 93.75% | 100% | 100% |
+| Multi-part | 6 | 100% | 13.89% | 100% | 100% | 100% |
+| Cross-document | 5 | 100% | 16.33% | 83.33% | 90% | 80% |
+| Unanswerable | 6 | 100% | — | — | — | — |
+| Ambiguous | 5 | N/A | — | — | — | — |
+| **Overall** | **30** | **100%** | **25.79%** | **92.98%** | **97.37%** | **94.74%** |
+
+Overall quality metrics are means across the 19 answerable cases. Dashes identify metrics not assessed for that category.
+
+#### End-to-end latency
+
+| Measurement | Result |
+|---|---:|
+| Requests | 30 |
+| Minimum | 2,331.427 ms |
+| Median | 3,223.531 ms |
+| Mean | 3,691.503 ms |
+| Maximum | 13,895.699 ms |
+
+Latency is client-side wall-clock time for `POST /questions/ask`, not retrieval latency alone. Token usage and API cost are null in this report because they are not exposed by the public response schema.
+
+#### Interpretation and remaining quality gaps
+
+- Perfect behavior accuracy refers to 25/25 assessable answer-versus-abstention cases. It does not establish 100% answer correctness.
+- Low lexical fact coverage reflects exact normalized phrase matching, which can miss valid paraphrases. It is still reported rather than discarded.
+- Cross-document evidence coverage (80%) and source recall (90%) identify a useful target for future retrieval improvements.
+- Ambiguous questions expose the absence of a public clarification response status.
+- This deterministic report does not independently measure semantic fact coverage, faithfulness or citation relevance. The optional semantic-judge subsystem is implemented separately.
+- Results are specific to the synthetic corpus, configured environment and observed provider responses; no statistical generalization or production service-level guarantee is implied.
+
+### Evaluation artifacts
+
+Key reports are preserved in [data/evaluation/](data/evaluation/):
+
+| Artifact | Purpose |
+|---|---|
+| `retrieval_dataset.json`, `retrieval_dataset_v2.json` | Retrieval questions and evidence targets |
+| `retrieval_results.json`, `retrieval_results_v2.json` | Retrieval strategy results |
+| `retrieval_results_reliability_experiment.json` | Repeated retrieval latency and reliability experiment |
+| `retrieval_results_section_aware.json` | Section-aware chunking experiment |
+| `retrieval_results_chunking_invariant.json` | Source-span-based comparison |
+| `retrieval_results_context_expansion.json` | Expansion effects |
+| `retrieval_results_context_assembly.json` | Assembly and context-budget effects |
+| `answer_quality_dataset_v1.json` | 30-case answer-quality dataset |
+| `answer_quality_results_section_aware_full30_baseline_v1.json` | Preserved full deterministic live baseline |
+| `answer_quality_results_section_aware_post_cleanup_v1.json` | Earlier post-cleanup evaluation |
+| `answer_quality_*aq016_aq017*.json` | Targeted retrieval, prompting and context-selection diagnostic experiments |
+
+Do not overwrite baseline reports when running new experiments. Document the corpus, configuration, model, evaluation method and execution context for new results.
+
+## Reliability and observability
+
+Milestone 3.20 added operational visibility and failure handling to the backend without coupling those responsibilities to a particular frontend.
+
+### Error handling
+
+The application explicitly distinguishes input validation, duplicate content, processing failure, indexing failure, unavailable provider, RAG-stage failure and unexpected internal errors. It returns safe public messages for server failures and logs controlled diagnostic metadata.
+
+Document indexing can fail independently of extraction and chunk persistence. Retrying indexing avoids unnecessary document re-upload when the processed document remains available. The error contract is described in the API reference.
+
+### Structured JSON logging and correlation
+
+[app/core/logging.py](app/core/logging.py) configures structured events with a controlled allowlist of extra fields. Events cover startup/shutdown, document-processing and indexing failures, RAG completion/failure and dependency readiness.
+
+[app/core/request_context.py](app/core/request_context.py) validates incoming `X-Correlation-ID` values and generates a replacement when missing or invalid. IDs may contain ASCII letters, digits, periods, underscores, colons and hyphens, up to 128 characters. The response contains the effective ID, enabling request-to-log correlation; per-request context is reset after completion.
+
+The global exception handler returns a generic HTTP 500 response and includes the correlation ID when available. Exception-chain types, provider status/error codes and provider request IDs support investigation without exposing raw exception messages to clients.
+
+This is request-level correlation and structured diagnostic logging, not a distributed tracing platform or a complete compliance audit trail.
+
+### RAG request diagnostics
+
+Per-request diagnostics cover the retrieval pipeline, expansion, selection, context assembly, citation construction, generation/provider call, citation validation, response construction and total elapsed time. Successful, abstaining and failed outcomes are distinguishable. Failure-stage data and insufficient-evidence reasons support diagnosis.
+
+These timings can be nested (for example, provider-call time belongs within generation time); they should not be summed indiscriminately. Logs are not yet persisted in a dedicated telemetry database or surfaced via a public analytics endpoint.
+
+### Token usage and cost estimation
+
+The generation layer normalizes available provider usage metadata, including input, output and total tokens, cached input, cache-write details and reasoning tokens when supplied. Model and service-tier metadata are retained where available.
+
+Optional cost estimation uses explicit pricing-model and pricing-profile identifiers and verified rates in USD per million tokens. Normal, cached and cache-write pricing fields are configurable. Rates are unset by default, and missing pricing or usage must not be treated as zero cost. Estimates are diagnostic values, not invoices or guarantees of actual charges.
+
+Internal diagnostics include usage and cost fields when available. The public answer-response schema deliberately remains focused on questions, answers and citations and currently does not expose them.
+
+### Health and lifecycle
+
+- `GET /health` reports application liveness, service name and environment.
+- `GET /health/ready` checks PostgreSQL and Qdrant individually, logs readiness outcomes and check duration, and returns HTTP 503 if either is unavailable.
+- PostgreSQL readiness uses a bounded read-only `SELECT 1` check; Qdrant connectivity uses a bounded client request.
+- The application-scoped generation provider is initialized and cleaned up through the FastAPI lifespan.
+
+Readiness covers the two required storage dependencies. It does not validate OpenAI credentials, model access, corpus integrity or end-to-end answer generation.
+
+## Performance engineering
+
+The backend was profiled in a constrained local development environment (Windows 10, Intel Core i5-7300U, approximately 8 GB visible RAM, Docker-hosted PostgreSQL and Qdrant). Results should be interpreted with that environment, the small corpus and provider variability in mind.
+
+### Local bottleneck investigation
+
+The December 2026 profiling work examined model initialization, query embeddings, Qdrant connectivity, lexical retrieval, pipeline execution, generation and CPU/memory behavior.
+
+| Local observation | Engineering interpretation |
+|---|---|
+| Embedding model initialization approximately 4.2 s in one measurement | Cold model initialization can dominate the first retrieval request |
+| Warm semantic embedding measurements approximately 33–36 ms | Separate embedding time from vector-store request time |
+| Qdrant via `localhost` (IPv6 resolution observed): approximately 2,039 ms median in connectivity trials | Hostname resolution/connectivity overhead masked retrieval performance |
+| Qdrant via `127.0.0.1`: approximately 2.85 ms median in corresponding trials | Explicit local IPv4 address removed the observed connectivity delay |
+| Six repeated live API requests ranged from approximately 4.1 s to 13.3 s in an earlier profiling run | Cold-start effects and generation variability matter |
+| Full 30-case preserved baseline: median 3.224 s, mean 3.692 s | End-to-end performance baseline for the observed experiment |
+
+The Qdrant environment template was updated to `http://127.0.0.1:6333` in commit `d435a3f`. The Python settings fallback remains `http://localhost:6333`; the recommended local override is therefore explicit.
+
+Model caching and warm-path behavior were inspected. In later repeated measurements, warm retrieval was substantially faster than generation. Generation was the dominant observed latency component in those requests; further optimization should be selected using stage timings rather than assuming embeddings or the vector store are always the bottleneck.
+
+These are local observations, not controlled cross-host performance guarantees. BM25 rebuilds its corpus at query time; scalability with corpus size has not been established. Concurrent diagnostic isolation is unit-tested, but sustained concurrency, load, stress and failure-recovery benchmarks remain outstanding.
+
+## API reference
+
+The public API currently exposes five application endpoints.
+
+| Method | Endpoint | Successful response | Purpose |
+|---|---|---:|---|
+| GET | `/health` | 200 | Application liveness |
+| GET | `/health/ready` | 200 | PostgreSQL and Qdrant readiness |
+| POST | `/documents` | 201 | Upload, process and index a document |
+| POST | `/documents/{document_id}/index` | 200 | Retry vector indexing |
+| POST | `/questions/ask` | 200 | Answer a question using indexed evidence |
+
+Interactive OpenAPI documentation: `http://127.0.0.1:8000/docs`; schema: `http://127.0.0.1:8000/openapi.json`; ReDoc: `http://127.0.0.1:8000/redoc`.
+
+### Document upload
+
+Send a multipart form with field `file`. For example, from PowerShell with the API running:
+
+```powershell
+curl.exe -X POST "http://127.0.0.1:8000/documents" -F "file=@data/evaluation/corpus/credit_policy.txt"
+```
+
+This is a real upload and indexing operation in the configured local environment. Re-uploading identical content can return HTTP 409.
+
+The public `DocumentResponse` contract contains:
+
+| Field | Type |
+|---|---|
+| `id` | UUID |
+| `filename` | string |
+| `content_type` | string |
+| `file_size_bytes` | integer |
+| `status` | string |
+| `indexing_status` | string |
+| `created_at` | datetime |
+| `chunk_count` | integer |
+
+HTTP 201 is not sufficient to establish search readiness: inspect both processing and indexing status. Retry indexing through `POST /documents/{document_id}/index` using the actual document ID.
+
+### Question answering
+
+The JSON request supports:
+
+- `question`: nonblank string of 1–4,000 characters.
+- `document_id`: optional UUID for one document.
+- `document_ids`: optional nonempty array of unique UUIDs.
+
+Omit both scope fields to query the available corpus. Send at most one of the scope fields.
+
+```http
+POST /questions/ask
+Content-Type: application/json
+```
+
+```json
+{
+  "question": "What checks are required before a loan is approved?"
+}
+```
+
+PowerShell example:
+
+```powershell
+$body = @{
+    question = "What checks are required before a loan is approved?"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+    -Uri "http://127.0.0.1:8000/questions/ask" `
+    -ContentType "application/json" `
+    -Body $body
+```
+
+A live answer requires relevant indexed evidence and a configured provider.
+
+The public response contract is represented below in TypeScript notation for readability (not a generated frontend client):
+
+```typescript
+type QuestionAnswerResponse = {
+  question: string;
+  answer: string;
+  status: "answered" | "insufficient_evidence";
+  citations: Citation[];
+};
+
+type Citation = {
+  citation_id: string;
+  document_id: string;
+  filename: string;
+  section_title: string | null;
+  page_start: number | null;
+  page_end: number | null;
+  chunk_ids: string[];
+  evidence: string;
+};
+```
+
+Citation section/page properties are nullable. The answer payload must be nonblank, and an answered response must contain citations. A no-evidence result is a valid response, not an HTTP error. Clarification, streaming and conversational history are not part of this contract.
+
+### Health and readiness
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/health"
+Invoke-RestMethod "http://127.0.0.1:8000/health/ready"
+```
+
+Example readiness response when both stores are reachable:
+
+```json
+{
+  "status": "ready",
+  "service": "Knowledge Intelligence Platform",
+  "environment": "development",
+  "dependencies": {
+    "postgres": "healthy",
+    "qdrant": "healthy"
+  }
+}
+```
+
+When either check fails, status becomes `not_ready`, the affected dependency is `unavailable`, and the endpoint returns HTTP 503. Application configuration can change service and environment values.
+
+### Error contract
+
+| HTTP status | Example cause |
+|---|---|
+| 400 | Invalid document upload |
+| 404 | Unknown document ID for indexing retry |
+| 409 | Duplicate document content |
+| 413 | Upload exceeds the configured limit |
+| 422 | Request validation, document processing or indexing retry failure |
+| 500 | Unexpected exception with a generic public error |
+| 502 | RAG service failure after stage/error mapping |
+| 503 | Unconfigured generation provider or unavailable required readiness dependency |
+
+FastAPI validation errors and application errors use different detail shapes. In particular, document processing failure includes a structured detail with the persisted document ID. Clients should handle both structured and string error details and preserve correlation IDs for diagnosis.
+
+**Current API gaps:** document list, document detail, delete/download, access-control enforcement, asynchronous processing progress and analytics-query endpoints are not currently exposed. These must be designed and implemented where needed rather than simulated by the frontend.
+
+## Frontend workspace
+
+The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell before feature integration.
+
+| Route | Intended capability | Current state |
+|---|---|---|
+| `/` | Workspace overview | Navigation and overview implemented |
+| `/documents` | Knowledge-source library and upload | Presentational foundation |
+| `/assistant` | AI question answering and evidence inspection | Presentational foundation |
+| `/analytics` | Evaluation and operational metrics | Presentational foundation |
+| `/admin/health` | Service health and readiness | Presentational foundation |
+| `/settings` | Appearance and application preferences | Presentational foundation; theme controlled through the shared header |
+
+The shell includes a responsive desktop/tablet/mobile layout, collapsible sidebar, mobile drawer with automatic navigation closure, route-aware header, sticky navigation controls, adaptive appearance and theme persistence. Reusable `PageHeader` and `PageContent` components maintain alignment. TanStack Query is initialized as a server-state management foundation; backend requests are not yet integrated.
+
+The optimized build and production server were validated on December 19 through 12 development browser checks, six production HTTP checks and seven production browser checks. See [frontend/README.md](frontend/README.md) for the detailed frontend architecture, commands, route layout and Windows build troubleshooting.
 
 ## Repository structure
 
-The repository is organized by responsibility. The tree below describes
-the main project areas; individual modules may evolve as implementation
-continues.
-
-``` text
+```text
 knowledge-intelligence-platform/
 ├── app/
 │   ├── api/
-│   │   ├── routes/
-│   │   │   ├── documents.py
-│   │   │   └── questions.py
-│   │   ├── schemas/
-│   │   │   └── questions.py
+│   │   ├── routes/          # documents, questions, health
+│   │   ├── schemas/         # public request/response contracts
 │   │   └── dependencies.py
-│   ├── core/
-│   │   └── config.py
-│   ├── database/
-│   │   ├── base.py
-│   │   ├── models.py
-│   │   ├── session.py
-│   │   └── dependencies.py
-│   ├── ingestion/
-│   │   ├── extractors/
-│   │   ├── services/
-│   │   └── chunking/
-│   ├── retrieval/
-│   │   ├── semantic_search.py
-│   │   ├── bm25_search.py
-│   │   ├── fusion.py
-│   │   ├── context_expansion.py
-│   │   ├── context_assembly.py
-│   │   └── pipeline.py
-│   ├── vector_store/
-│   │   └── indexing.py
+│   ├── core/                # configuration, logging, request context
+│   ├── database/            # models, sessions, dependencies
+│   ├── embeddings/          # embedding service
+│   ├── evaluation/          # retrieval and answer-quality evaluators
+│   │   └── semantic_judges/ # judge contracts and OpenAI adapter
 │   ├── generation/
-│   │   ├── base.py
-│   │   ├── dependencies.py
-│   │   ├── schemas.py
-│   │   ├── service.py
+│   │   ├── providers/       # concrete OpenAI generation adapter
+│   │   ├── rag_service.py   # retrieval-to-answer orchestration
+│   │   ├── schemas.py       # evidence, output and citation contracts
 │   │   ├── prompts.py
 │   │   ├── citations.py
-│   │   └── rag_service.py
-│   ├── evaluation/
+│   │   ├── service.py
+│   │   ├── dependencies.py
+│   │   ├── usage.py
+│   │   └── pricing.py
+│   ├── health/              # PostgreSQL readiness check
+│   ├── ingestion/           # extractors, chunking, processing, storage
+│   ├── retrieval/           # BM25, semantic, fusion, reranking, context
+│   ├── vector_store/        # Qdrant client, service and indexing
 │   └── main.py
-├── alembic/
+├── migrations/              # Alembic migrations and configuration hooks
 │   └── versions/
 ├── data/
-│   ├── raw/
-│   ├── processed/
-│   └── evaluation/
-├── docs/
-├── scripts/
+│   ├── raw/                 # local upload storage (runtime)
+│   └── evaluation/          # datasets, synthetic corpus, benchmark reports
+├── scripts/                 # verification, evaluation and diagnostics
 ├── tests/
 │   ├── unit/
 │   └── integration/
+├── frontend/
+│   ├── src/
+│   │   ├── app/             # App Router, workspace group, root layout
+│   │   ├── components/      # application shell and shadcn/ui components
+│   │   ├── hooks/
+│   │   └── lib/
+│   ├── AGENTS.md
+│   ├── README.md
+│   ├── next.config.ts
+│   ├── package.json
+│   └── package-lock.json
 ├── .env.example
 ├── .gitignore
 ├── alembic.ini
 ├── docker-compose.yml
 ├── pyproject.toml
 ├── requirements.txt
-└── requirements-dev.txt
+├── requirements-dev.txt
+└── README.md
 ```
-
-------------------------------------------------------------------------
 
 ## Getting started
 
 ### Prerequisites
 
--   Python 3.11
--   Docker Desktop with Docker Compose
--   Git
--   A local working copy of this repository
+- Python 3.11 and Git.
+- Docker Desktop or a compatible Docker Engine with Compose.
+- Node.js and npm for frontend development. The frontend baseline was validated with Node.js 24.24.0 and npm 10.1.0.
+- An OpenAI API key and authorized model access for live generation or semantic evaluation.
+
+The backend has been developed and profiled primarily on Windows PowerShell. The Python virtual environment and backend services are independent of the frontend npm installation.
 
 ### 1. Clone the repository
 
-``` bash
-git clone <your-repository-url>
+```bash
+git clone https://github.com/Clffordojuka/knowledge-intelligence-platform.git
 cd knowledge-intelligence-platform
 ```
 
-Replace `<your-repository-url>` with the repository's actual remote URL.
+On Windows, open the repository using the exact canonical filesystem casing, including parent directory names. This matters for the frontend production build.
 
 ### 2. Create and activate a virtual environment
 
 Windows PowerShell:
 
-``` powershell
+```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
 macOS/Linux:
 
-``` bash
+```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 3. Install dependencies
+### 3. Install backend dependencies
 
-``` bash
+```bash
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 ```
 
-### 4. Configure environment variables
+Embedding and optional reranker models may require a download on first use. Subsequent local use can rely on available cached model files.
 
-Copy `.env.example` to `.env` and set local values appropriate to your
-environment.
+### 4. Configure the environment
+
+Copy the example environment file without overwriting an existing local configuration.
 
 Windows PowerShell:
 
-``` powershell
-Copy-Item .env.example .env
+```powershell
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item .env.example .env
+}
 ```
 
 macOS/Linux:
 
-``` bash
-cp .env.example .env
+```bash
+test -f .env || cp .env.example .env
 ```
 
-Do not commit `.env`. The repository's `.gitignore` excludes environment
-files while allowing `.env.example` to be tracked.
+Set your local database credentials and `KIP_OPENAI_API_KEY` in `.env` if live generation is required. Use a model available to your account. Never commit actual keys or credentials.
 
-### 5. Start PostgreSQL and Qdrant
+### 5. Start storage dependencies
 
-``` bash
+```bash
 docker compose up -d
 docker compose ps
 ```
 
-The current Compose configuration binds the development database ports
-to localhost:
+The development Compose services expose PostgreSQL on `127.0.0.1:5432` and Qdrant HTTP on `127.0.0.1:6333`. Named volumes retain data. Avoid deleting volumes unless you intend to discard their contents.
 
--   PostgreSQL: `127.0.0.1:5432`
--   Qdrant HTTP: `127.0.0.1:6333`
+### 6. Apply migrations
 
-### 6. Apply database migrations
-
-``` bash
+```bash
 alembic upgrade head
 alembic current
 ```
 
-The database schema is managed through Alembic. Do not edit migrations
-that have already been applied to shared or persistent databases; create
-a new forward migration for schema changes.
+Migrations are maintained under `migrations/versions/`. Do not rewrite previously applied revisions; introduce a new forward migration for schema changes.
 
-### 7. Start the API
+### 7. Start and verify the backend
 
-``` bash
-python -m uvicorn app.main:app --reload
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-The API's interactive documentation is normally available at:
+Open the API documentation at `http://127.0.0.1:8000/docs`. Check `/health` and `/health/ready` before ingestion or live question answering.
 
--   `http://127.0.0.1:8000/docs`
--   `http://127.0.0.1:8000/redoc`
+### 8. Start the frontend
 
-The health endpoint is available at `GET /health`.
+From a separate terminal at the repository root:
 
-> **Note:** Exact environment variable values and any additional
-> deployment-specific settings should be taken from the current
-> `.env.example` and `app/core/config.py`. The examples in this README
-> do not replace those source-of-truth files.
+```powershell
+Set-Location .\frontend
+npm ci
+npm run dev
+```
 
-------------------------------------------------------------------------
+Open `http://localhost:3000`. The frontend shell can run without the backend at the current milestone. Starting both services does not yet imply live UI integration.
+
+For a production build, stop the development server first and run:
+
+```powershell
+npm run build
+npm run start
+```
+
+See [frontend/README.md](frontend/README.md) for more frontend-specific instructions.
 
 ## Configuration
 
-The application uses Pydantic Settings and environment-based
-configuration. The implemented configuration areas include:
-
--   Application name, environment, and debug mode.
--   PostgreSQL connection settings.
--   Qdrant connection settings.
--   Embedding model name, batch size, and expected vector dimension.
--   Reranker configuration.
--   Upload size and storage settings.
-
-The embedding configuration used during development includes:
-
-``` dotenv
-KIP_EMBEDDING_MODEL_NAME=BAAI/bge-small-en-v1.5
-KIP_EMBEDDING_BATCH_SIZE=32
-KIP_EMBEDDING_DIMENSION=384
-```
-
-Use `.env.example` as the authoritative list of supported environment
-variables. Do not place real API keys, passwords, or production
-credentials in source control.
-
-------------------------------------------------------------------------
-
-## Database and document lifecycle
-
-The relational data model centers on two records:
-
-### Document
-
-A document record tracks:
-
--   UUID and original filename.
--   Content type and file size.
--   SHA-256 content hash.
--   Storage path.
--   Processing status and indexing status.
--   Page count and extracted character count.
--   Processing error details.
--   Creation and update timestamps.
-
-### Chunk
-
-A chunk record tracks:
-
--   UUID and parent document UUID.
--   Chunk index within the document.
--   Extracted chunk content.
--   Optional section title.
--   Page start and end where available.
--   Character start and end offsets where available.
--   Creation timestamp.
-
-The document-to-chunk relationship uses cascading deletion, and chunk
-indexes are unique within a document. Section titles are nullable so
-documents without recognized numbered headings remain supported.
-
-### Processing and indexing states
-
-Both processing and indexing track pending, processing, completed, and
-failed states. The API supports retrying indexing for a document whose
-extraction/chunking has already completed.
-
-------------------------------------------------------------------------
-
-## Retrieval design
-
-### Semantic retrieval
-
-Semantic search embeds the query using the configured Sentence
-Transformer model and searches Qdrant using cosine similarity. Results
-include chunk content and payload metadata such as document ID,
-filename, section title, and page range.
-
-The current embedding model is `BAAI/bge-small-en-v1.5`, producing
-384-dimensional vectors. Query instruction prefixes are supported as an
-experiment but are not enabled by default.
-
-### Lexical retrieval
-
-BM25 search operates over chunks stored in PostgreSQL. It considers
-completed documents and supports document filters. Section titles are
-included in the searchable text representation while the original chunk
-content is retained in returned results.
-
-The current implementation builds the BM25 corpus per query. This is
-appropriate for the current MVP and benchmark corpus, but may need a
-persistent lexical index or dedicated search engine as the corpus grows.
-
-### Hybrid retrieval and RRF
-
-Semantic and BM25 rankings are combined using Reciprocal Rank Fusion:
-
-\[ RRF(d) = `\sum`{=tex}\_{r `\in `{=tex}R}
-`\frac{1}{k + rank_r(d)}`{=tex} \]
-
-where `rank_r(d)` is the rank of candidate `d` in retriever `r`, and the
-default RRF constant is `k = 60`.
-
-The system uses RRF because semantic similarity and BM25 scores are not
-directly comparable. Hybrid retrieval is the current primary retrieval
-strategy.
-
-### Optional cross-encoder reranking
-
-The optional `cross-encoder/ms-marco-MiniLM-L-6-v2` model reranks the
-fused candidate set. Its scores are ranking signals, not calibrated
-probabilities. Reranking remains configurable because it adds inference
-latency.
-
-### Section-aware chunking
-
-Two chunking approaches have been evaluated:
-
--   **Character-based chunking:** the current default and baseline.
--   **Section-aware chunking:** an experimental approach that recognizes
-    numbered headings and keeps section boundaries intact where
-    possible.
-
-Section titles are stored as metadata and incorporated into embedding
-and BM25 search text. The section-aware approach is not the default
-because its observed behavior varied by retrieval strategy and
-evaluation measure on the current small synthetic benchmark.
-
-------------------------------------------------------------------------
-
-## Context management
-
-Retrieval candidates are not passed directly to generation. The current
-context pipeline provides two additional controls.
-
-### Context expansion
-
-Expansion can include neighboring chunks from the same document and
-section around a retrieved passage. This can restore surrounding
-information needed to interpret a passage, but it can also increase
-context size and introduce irrelevant text.
-
-Expansion is configurable and evaluated separately from retrieval.
-
-### Deduplicated context assembly
-
-Context assembly:
-
--   Preserves the first-seen retrieval order.
--   Loads chunk records in a consolidated database query.
--   Removes exact suffix/prefix overlap between consecutive chunks from
-    the same document and section.
--   Adds document and section headers where applicable.
--   Enforces a global character budget.
--   Truncates the final included passage when necessary.
--   Preserves the exact evidence text and source metadata used to build
-    citations.
-
-The current budgets are character-based, not tokenizer-based token
-counts. A future provider integration should account for the selected
-model's tokenization and context-window limits.
-
-------------------------------------------------------------------------
-
-## Evaluation and engineering decisions
-
-Evaluation has been developed as a first-class part of the project
-rather than relying on subjective demonstrations.
-
-### Retrieval benchmark
-
-The current synthetic benchmark contains five documents:
-
--   `credit_policy.txt`
--   `loan_operations_sop.txt`
--   `risk_management_policy.txt`
--   `compliance_policy.txt`
--   `general_office_procedures.txt` (a distractor document)
-
-It includes ten queries (`q001`--`q010`) covering document verification,
-repayment capacity, credit history, approval escalation, auditability,
-missing documents, suspicious activity, disbursement, cross-document
-controls, and a distractor question about meeting-room reservations.
-
-The benchmark uses evidence phrases associated with source documents.
-These are useful for repeatable retrieval experiments, but they are not
-a substitute for a large, independently judged production relevance
-dataset.
-
-### Strategies compared
-
-The experiments compare:
-
--   Semantic retrieval.
--   Semantic retrieval with a query instruction prefix.
--   BM25 retrieval.
--   Hybrid retrieval.
--   Hybrid retrieval with a query instruction prefix.
--   Hybrid retrieval with cross-encoder reranking.
-
-Metrics include precision@k, recall@k, reciprocal rank, nDCG@k, evidence
-recall, evidence MRR, evidence hit rate, and context coverage under
-character budgets. Latency is measured separately, including repeated
-latency trials in the reliability experiment.
-
-### Important findings so far
-
-On the initial five-document, ten-query benchmark:
-
--   Hybrid retrieval improved aggregate MRR from `0.90` for semantic
-    retrieval to `0.95`, and nDCG@5 from approximately `0.9101` to
-    `0.9551`.
--   BM25 was very fast on this small corpus, but its per-query corpus
-    construction means the observed latency should not be generalized to
-    larger collections.
--   The query instruction prefix did not improve the measured results
-    and was therefore left disabled by default.
--   Cross-encoder reranking produced a small nDCG improvement in one
-    experiment, with additional latency, so it remains optional.
--   Character-based chunking remained the default because it performed
-    more consistently on first-stage ranking in the current comparisons.
--   Section-aware chunking sometimes improved evidence coverage under a
-    tight context budget, but did not consistently improve ranking.
--   Context expansion improved some evidence-ranking measures, but could
-    reduce evidence coverage under a strict 1,000-character budget by
-    adding too much surrounding material.
--   Deduplicated assembly reduced repeated overlap in character-based
-    chunks and enforced a global context budget.
-
-These findings are specific to the current synthetic dataset, relevance
-labels, chunking configurations, and local execution environment. They
-guide implementation decisions; they do not establish universal
-performance claims.
-
-### Evaluation artifacts
-
-Evaluation scripts and JSON reports are stored under:
-
-``` text
-data/evaluation/
-```
-
-The completed experiments include separate reports for the baseline
-retrieval benchmark, reliability/latency measurements, section-aware
-chunking, chunking-invariant evaluation, context expansion, and context
-assembly.
-
-The reports should be retained independently so that experimental
-changes do not overwrite earlier baselines.
-
-------------------------------------------------------------------------
-
-## API overview
-
-The API currently exposes the following application capabilities:
-
-  ----------------------------------------------------------------------------------
-  Method                  Endpoint                           Purpose
-  ----------------------- ---------------------------------- -----------------------
-  `GET`                   `/health`                          Health check
-
-  `POST`                  `/documents`                       Upload and process a
-                                                             supported document
-
-  `POST`                  `/documents/{document_id}/index`   Retry vector indexing
-                                                             for a processed
-                                                             document
-
-  `POST`                  `/questions/ask`                   Submit a question with
-                                                             optional document scope
-  ----------------------------------------------------------------------------------
-
-The question request accepts:
-
--   `question`: required, non-empty question text (maximum 4,000
-    characters).
--   `document_id`: optional UUID for a single-document scope.
--   `document_ids`: optional non-empty list/tuple of unique document
-    UUIDs.
-
-The request rejects simultaneous use of `document_id` and
-`document_ids`, and rejects duplicate IDs in `document_ids`.
-
-### Example question request
-
-``` http
-POST /questions/ask
-Content-Type: application/json
-```
-
-``` json
-{
-  "question": "What checks are required before a loan is approved?",
-  "document_ids": [
-    "00000000-0000-0000-0000-000000000001"
-  ]
-}
-```
-
-The actual UUID must refer to a document in the local database.
-
-The response contract is structured around the question, answer, status,
-and citations. A citation includes a citation ID, document ID, filename,
-optional section and page metadata, chunk IDs, and the exact evidence
-text.
-
-**Provider status:** Until a real generation provider is configured, the
-question endpoint can return HTTP `503 Service Unavailable` when
-generation is attempted. Retrieval and the RAG orchestration contracts
-are implemented, but live LLM generation is the next milestone.
-
-------------------------------------------------------------------------
-
-## Testing and code quality
-
-Run the full test suite from the project root:
-
-``` bash
+The backend uses Pydantic Settings, the `KIP_` prefix and a local `.env` file. The authoritative configuration is [app/core/config.py](app/core/config.py) and [.env.example](.env.example). The following table summarizes the audited configuration template, omitting credentials.
+
+| Variable | Template value / purpose |
+|---|---|
+| `KIP_APP_NAME` | Knowledge Intelligence Platform |
+| `KIP_ENVIRONMENT` | development |
+| `KIP_DEBUG` | false |
+| `KIP_POSTGRES_HOST` | localhost |
+| `KIP_POSTGRES_PORT` | 5432 |
+| `KIP_POSTGRES_DB` | knowledge_db |
+| `KIP_POSTGRES_USER` | kip_user |
+| `KIP_POSTGRES_PASSWORD` | Local secret; configure your own |
+| `KIP_POSTGRES_CONNECT_TIMEOUT_SECONDS` | 5 |
+| `KIP_POSTGRES_HEALTH_CHECK_TIMEOUT_MS` | 2000 |
+| `KIP_QDRANT_URL` | http://127.0.0.1:6333 |
+| `KIP_QDRANT_COLLECTION_NAME` | kip_document_chunks |
+| `KIP_QDRANT_TIMEOUT_SECONDS` | 5 |
+| `KIP_MAX_UPLOAD_SIZE_BYTES` | 10485760 |
+| `KIP_UPLOAD_STORAGE_DIR` | data/raw |
+| `KIP_EMBEDDING_MODEL_NAME` | BAAI/bge-small-en-v1.5 |
+| `KIP_EMBEDDING_BATCH_SIZE` | 32 |
+| `KIP_EMBEDDING_DIMENSION` | 384 |
+| `KIP_RERANKER_MODEL_NAME` | cross-encoder/ms-marco-MiniLM-L-6-v2 |
+| `KIP_RERANKER_BATCH_SIZE` | 16 |
+| `KIP_RERANKER_MAX_LENGTH` | 512 |
+| `KIP_OPENAI_API_KEY` | Empty by default; configure privately |
+| `KIP_OPENAI_MODEL` | gpt-6-luna (audited project setting) |
+| `KIP_OPENAI_TIMEOUT_SECONDS` | 30.0 |
+| `KIP_OPENAI_MAX_RETRIES` | 2 |
+| `KIP_OPENAI_MAX_OUTPUT_TOKENS` | 1200 |
+| `KIP_EVALUATION_MODEL` | Blank; fall back to generation model |
+| `KIP_EVALUATION_TIMEOUT_SECONDS` | 45.0 |
+| `KIP_EVALUATION_MAX_RETRIES` | 2 |
+
+The model identifier is the value in the audited repository template, not a claim about universal model availability. Verify access in your account before making live requests.
+
+Optional pricing settings:
+
+- `KIP_OPENAI_PRICING_MODEL`
+- `KIP_OPENAI_PRICING_PROFILE`
+- `KIP_OPENAI_INPUT_PRICE_PER_MILLION`
+- `KIP_OPENAI_CACHED_INPUT_PRICE_PER_MILLION`
+- `KIP_OPENAI_OUTPUT_PRICE_PER_MILLION`
+- `KIP_OPENAI_CACHE_WRITE_30M_PRICE_PER_MILLION`
+- `KIP_OPENAI_CACHE_WRITE_12H_PRICE_PER_MILLION`
+
+All rates are USD per million tokens. The model and pricing profile must be configured together when rates are supplied. Leave pricing fields blank unless you have verified the rates for the actual model and service tier.
+
+### Local troubleshooting
+
+- **Slow Qdrant requests on Windows:** use the explicit IPv4 URL from `.env.example`; ensure the configured container is running and the port is reachable.
+- **Unavailable generation:** verify private provider configuration and model access. The liveness/readiness endpoints do not establish generation availability.
+- **Failed indexing after successful processing:** inspect the independent indexing status and retry indexing for the existing document.
+- **Frontend prerender errors mentioning null `useContext` or `useState`:** check canonical filesystem casing. During development, casing inconsistencies reproduced the error in minimal Turbopack and Webpack applications. Canonical path normalization followed by removal of generated `.next` artifacts and a clean build resolved it. See the frontend guide for the specific commands.
+- **Browser extension hydration warnings:** a Grammarly-injected attribute caused a development warning; it disappeared in an extension-free Incognito test. Investigate real app hydration errors independently rather than globally suppressing them.
+
+## Testing and validation
+
+### Backend
+
+From the repository root with the virtual environment active:
+
+```bash
 python -m pytest
-```
-
-Run a focused test module:
-
-``` bash
-python -m pytest tests/unit/test_retrieval_pipeline.py -v
-```
-
-Run lint checks:
-
-``` bash
 python -m ruff check .
 ```
 
-The project uses `python -m pytest` consistently to ensure tests run
-with the active interpreter and virtual environment.
+Run focused test modules when changing a subsystem:
 
-The completed development stages have added tests for:
+```bash
+python -m pytest tests/unit/test_retrieval_pipeline.py -v
+python -m pytest tests/unit/test_rag_service.py -v
+```
 
--   File validation and document ingestion.
--   PDF and TXT extraction.
--   Text cleaning and chunking.
--   Section-title detection and propagation.
--   Embedding and vector indexing.
--   Semantic, BM25, hybrid, and reranked retrieval.
--   Retrieval metrics and evaluation datasets.
--   Context expansion and context assembly.
--   Generation request and output schemas.
--   Grounded prompt construction.
--   Citation construction and citation validation.
--   RAG service orchestration.
--   FastAPI question endpoint behavior and error mapping.
+Inspect collection without executing the suite:
 
-The latest confirmed full-suite result before this README work was that
-the user reported all tests passing after the Stage 3.17.7 API
-integration correction. No fixed total is stated here because the final
-post-correction count was not recorded.
+```bash
+python -m pytest --collect-only -q
+```
 
-------------------------------------------------------------------------
+The last confirmed backend full-suite baseline was 866 passing tests, with Ruff passing. The December 19 documentation audit collected 866 tests in 59 tracked files (90.69 s in the local environment), but did not run the entire suite again.
 
-## Security and operational considerations
+Coverage areas include ingestion/storage, PDF/TXT extraction, chunking and provenance, persistence/indexing, semantic/BM25/hybrid retrieval, fusion weights, reranking, context expansion/selection/assembly, evaluation schema validation and metrics, grounded prompts, generation contracts, mocked and SDK-level provider behavior, semantic judge behavior, citation validation, API errors, request correlation, safe logging, usage/pricing and dependency readiness.
 
-The current implementation is a development/MVP foundation. Before
-handling real organizational data, the following work is required:
+Test counts are not code coverage percentages. Test automation and targeted API validation do not replace independent security review or production load testing.
 
--   Authentication and authorization for every document and question
-    operation.
--   Document ownership and access-control enforcement in both relational
-    and vector retrieval.
--   Tenant isolation for multi-organization deployments.
--   Secure secret management and credential rotation.
--   File scanning and stricter upload policy for untrusted files.
--   Durable background jobs for extraction and indexing.
--   Idempotent processing and recovery for partial failures across
-    PostgreSQL and Qdrant.
--   Request, upload, and retrieval rate limits.
--   Audit logging and privacy-aware observability.
--   Retention and deletion policies covering source files, relational
-    records, and vector points.
--   Backup and restore procedures for PostgreSQL, Qdrant, and uploaded
-    files.
--   Pinned container image versions and reproducible deployment
-    configuration.
--   Load, concurrency, and failure-recovery testing.
+### Frontend
 
-In the current implementation, document processing and indexing are
-performed synchronously in the request path. This is acceptable for
-controlled development but should move to a durable worker/outbox
-architecture before production use. SQLAlchemy sessions must not be
-shared unsafely across worker threads.
+From `frontend/`:
 
-Use only synthetic or public documents during development. Do not upload
-confidential customer, employee, financial, or regulated information
-into an environment that has not been secured and approved for that
-data.
+```powershell
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
-------------------------------------------------------------------------
+The validated baseline includes:
 
-## Roadmap
+| Check | Result |
+|---|---|
+| ESLint and TypeScript | Passed |
+| Production compilation and static page generation | Passed (9/9 pages generated) |
+| Development browser acceptance | 12/12 |
+| HTTP smoke test (six application routes) | 6/6 (all HTTP 200) |
+| Production browser smoke test | 7/7 |
 
-  -----------------------------------------------------------------------
-  Milestone               Scope                   Status
-  ----------------------- ----------------------- -----------------------
-  1                       Application, database,  Completed
-                          vector-store, and       
-                          development foundation  
+Browser validation covered active navigation, desktop collapse/expand, mobile drawer behavior, viewport adaptation, light/dark/system switching, refresh persistence and runtime/hydration behavior in a clean browser session. The final post-cleanup production build passed; subsequent formatting-only line-ending normalization passed Git diff validation.
 
-  2                       Document ingestion,     Completed
-                          extraction, chunking,   
-                          and persistence         
+The 25 acceptance checks are manual/browser and HTTP checks of the frontend shell. Live frontend-to-backend integration, full accessibility auditing, independent security assessment and automated end-to-end coverage are future work.
 
-  3                       Embeddings, indexing,   Completed
-                          retrieval, evaluation,  
-                          context management, and 
-                          RAG orchestration/API   
-                          integration             
+## Security and current limitations
 
-  3.18                    Real LLM provider       Next
-                          integration, structured 
-                          outputs, timeouts,      
-                          retries, and provider   
-                          tests                   
+KIP is an MVP for controlled development. Before using confidential or regulated organizational data, the following work is required.
 
-  3.19                    Streamlit user          Planned
-                          interface for uploads,  
-                          questions, citations,   
-                          and source inspection   
+| Area | Current state / next requirement |
+|---|---|
+| Identity and authorization | Authentication, role enforcement, document-level authorization and tenant isolation are not implemented |
+| Document API | Add appropriate listing/detail/management operations and safe cross-store lifecycle controls |
+| Upload security | Type/size validation and deduplication exist; stronger untrusted-file scanning and upload policies remain necessary |
+| Prompt and evidence security | Grounding and citation IDs do not prevent every prompt-injection or unsupported-claim risk |
+| Processing reliability | Processing/indexing run within the request path; durable background workers and restart-safe recovery remain future work |
+| Cross-store consistency | Stable IDs and idempotent upserts exist; automatic reconciliation, coordinated deletion and backup/restore need design |
+| Retrieval scalability | BM25 corpus is built at query time; large-corpus indexing and load testing are outstanding |
+| Context and conversation | Character-budget packing; no public clarification status, streaming or persisted chat history |
+| Model quality | Small synthetic corpus, lexical proxies and optional model-assisted judgments; broader independently adjudicated evaluation is needed |
+| Observability | Structured logs and per-request diagnostics exist; durable telemetry storage, dashboards, alerting and distributed tracing are not complete |
+| Provider and costs | Usage/cost estimates depend on provider metadata and verified pricing; no public analytics endpoint yet |
+| Client integration | Six UI routes and shell are present; live API client, data views, error/empty states and end-to-end integration are pending |
+| Deployment | Local Docker services; pinned immutable images, TLS, secret management, rate limits, resource controls and recovery procedures remain to be finalized |
 
-  3.20                    Authentication,         Planned
-                          authorization, document 
-                          ownership, and tenant   
-                          isolation               
+Review log retention, redact sensitive data, and use approved credentials and isolated development databases. The frontend should not receive the server-side OpenAI API key. Before deploying to multi-organization environments, enforce document scope server-side; the current optional document filter is not an authorization mechanism.
 
-  3.21                    Production readiness:   Planned
-                          observability,          
-                          performance,            
-                          deployment, and         
-                          documentation hardening 
-  -----------------------------------------------------------------------
+Use only synthetic or public documents for development and benchmarking. Do not upload confidential customer, financial, employee or regulated data into an environment that has not been appropriately secured and approved.
 
-### Next milestone: Real LLM provider integration
+## Engineering roadmap
 
-The next milestone will:
+The initial backend foundation, ingestion, embeddings, retrieval, evaluation, context management and RAG API integration phases preceded Milestone 3.18. The previous root README documented work through Milestone 3.17.7 (commit `38d395e`, December 1, 2026). The following table reconciles the later completed phases and current roadmap.
 
-1.  Select and configure an LLM provider.
-2.  Implement a concrete adapter for the existing `GenerationProvider`
-    interface.
-3.  Convert provider responses into the validated `GenerationOutput`
-    schema.
-4.  Handle timeouts, rate limits, provider failures, and malformed
-    outputs.
-5.  Add provider integration tests using mocked API responses.
-6.  Verify the complete question-to-grounded-answer flow against indexed
-    documents.
+| Milestone | Scope | Status |
+|---|---|---|
+| 1 | Application, database, vector-store and development foundation | Complete |
+| 2 | Document ingestion, extraction, chunking and persistence | Complete |
+| 3.1–3.17 | Embeddings, indexing, hybrid retrieval, retrieval evaluation, context management and provider-independent RAG/API orchestration | Complete for MVP |
+| 3.18 | Concrete OpenAI provider and structured grounded generation | Complete — `9c5043a` |
+| 3.19 | Deterministic answer-quality evaluation and opt-in semantic judging | Complete — `7ae00c1` |
+| 3.20 | Operational error handling, latency diagnostics, usage/cost, logs, tracing, readiness and local performance analysis | Complete for current scope |
+| 3.21.1 | Frontend foundation and project setup | Complete — `de89f73` |
+| 3.21.2 | Design system and responsive application shell | Complete — `de89f73` |
+| 3.21.3 | Knowledge-source management and typed API integration | Next |
+| 3.21.4 | AI assistant and citation inspection | Planned |
+| 3.21.5 | Analytics and evaluation dashboard | Planned |
+| 3.21.6 | System health and administration | Planned |
+| 3.21.7 | Backend integration, security and end-to-end validation | Planned |
 
-The provider integration should preserve the current
-provider-independent generation interface so that a different provider
-can be introduced without rewriting retrieval, citation, or RAG
-orchestration logic.
+The original Streamlit proposal was superseded by the selected Next.js/React architecture. Closing the backend engineering phase means the agreed core RAG and reliability scope is complete; it does not mean no backend changes will be needed for the frontend or production security.
 
-------------------------------------------------------------------------
+### Recent engineering checkpoints
 
-## Current limitations
+| Commit | Date | Contribution |
+|---|---|---|
+| `38d395e` | Dec 1 | Previous comprehensive root README |
+| `9c5043a` | Dec 1 | OpenAI provider integration |
+| `81611b0` | Dec 2 | Answer-quality dataset loader and validation |
+| `99be63b` | Dec 2 | Evaluation contracts and deterministic metrics |
+| `a5361ba` | Dec 2 | Evaluation runner and aggregate reports |
+| `6aeec47` | Dec 3 | Document-scope retrieval correction |
+| `0eb505d` | Dec 3 | Evaluation metric clarity |
+| `84015c7` | Dec 3 | Section-aware pilot |
+| `5a9272b` | Dec 4 | Retrieval-depth experiments |
+| `66b79b6` | Dec 7 | Retrieval and evaluation consistency improvements |
+| `7ae00c1` | Dec 9 | Opt-in semantic answer-quality judging |
+| `b581636` | Dec 11 | Operational API error handling |
+| `f0795dc` | Dec 11 | RAG latency diagnostics |
+| `5da8876` | Dec 11 | Token usage and cost estimation |
+| `2040b15` | Dec 12 | Structured logging and request correlation |
+| `cc951d7` | Dec 13 | Dependency readiness checks |
+| `d435a3f` | Dec 17 | Qdrant host and performance-log hygiene |
+| `4cbfd64` | Dec 18 | Preserve full 30-case answer-quality baseline |
+| `de89f73` | Dec 19 | Frontend foundation and application shell |
 
--   No concrete LLM provider is connected yet.
--   No user-facing Streamlit interface is available yet.
--   No authentication, authorization, or tenant isolation is
-    implemented.
--   BM25 builds its corpus per query.
--   Document processing/indexing is synchronous.
--   Section-aware chunking is experimental and currently recognizes
-    numbered heading patterns rather than every possible document
-    heading style.
--   Context budgets are measured in characters rather than model tokens.
--   Evaluation uses a small synthetic benchmark and phrase-based
-    evidence labels.
--   Retrieval evaluation does not yet measure generated-answer
-    faithfulness because live generation has not been integrated.
+All dates in this table are in 2026.
 
-------------------------------------------------------------------------
+### Next implementation: knowledge-source management
 
-## Contributing and development workflow
+The next milestone will audit the API/OpenAPI contract, establish a typed frontend API client and connectivity configuration, implement the document library and uploads, display processing/indexing states, and validate error and success paths against the backend. The missing document-list/detail operations will require explicit API design and implementation if needed by the interface.
 
-The project is being developed in small, verifiable stages:
+Subsequent milestones will connect the AI assistant and sources, evaluation/operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
 
-1.  Agree on the design and contracts before implementation.
-2.  Implement one stage at a time.
-3.  Add focused tests for the new behavior and its failure modes.
-4.  Run the focused tests.
-5.  Run the related regression tests and full suite.
-6.  Run Ruff.
-7.  Review evaluation results before changing defaults.
-8.  Update this README when architecture, setup, API behavior, or
-    milestone status materially changes.
+## Development workflow
 
-This workflow is intended to keep the codebase understandable,
-reproducible, and evidence-driven as the platform grows.
+1. Agree on design and contracts before implementation.
+2. Implement one focused engineering stage at a time.
+3. Add unit and integration tests for success and failure modes.
+4. Run focused tests, the related regression suite and Ruff for backend changes.
+5. For frontend changes, run lint, TypeScript, browser tests and production build checks as appropriate.
+6. Evaluate retrieval and answer quality before changing defaults; preserve prior reports.
+7. Keep files containing credentials, dependencies, generated build artifacts and local performance logs out of Git.
+8. Review the staged diff before committing; update this root README and the frontend engineering guide when behavior, architecture, configuration or validation materially changes.
+
+The project is developed and maintained by Clifford Ojuka as an AI engineering portfolio project. The emphasis is reproducible engineering, measurable quality, transparent limitations and incremental delivery.
