@@ -4,9 +4,9 @@
 
 A modular, evaluation-driven Retrieval-Augmented Generation (RAG) platform for searching organizational documents and answering natural-language questions with traceable source citations.
 
-> **Project status — December 19, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are implemented and production-build validated. Live frontend-to-backend integration is the next phase.
+> **Project status - December 20, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is the next implementation step.
 >
-> Engineering baseline: `de89f73` (Milestones 3.21.1–3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). This is a development-stage platform, not a production-certified or multi-tenant service.
+> Frontend shell baseline: `de89f73` (Milestones 3.21.1-3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). The document API extension passed the full 900-test backend regression suite on December 20, 2026. This is a development-stage platform, not a production-certified or multi-tenant service.
 
 ## Table of contents
 
@@ -69,8 +69,10 @@ The design is guided by the following principles:
 
 | Evidence | Result |
 |---|---|
-| Latest confirmed backend regression baseline | 866 passing tests (previous full-suite run) |
-| Test inventory verified during documentation audit | 866 tests collected in 59 tracked test files |
+| Latest confirmed backend regression baseline | 900 passing tests (December 20, 2026) |
+| Document query service and API validation | 34/34 (16 service tests, 18 API tests) |
+| Live document API acceptance checks | 19/19 |
+| Live document OpenAPI contracts | Verified |
 | Frontend development browser acceptance | 12/12 |
 | Production HTTP smoke tests | 6/6 |
 | Production browser smoke tests | 7/7 |
@@ -561,12 +563,14 @@ These are local observations, not controlled cross-host performance guarantees. 
 
 ## API reference
 
-The public API currently exposes five application endpoints.
+The public API currently exposes seven application operations across six route paths.
 
 | Method | Endpoint | Successful response | Purpose |
 |---|---|---:|---|
 | GET | `/health` | 200 | Application liveness |
 | GET | `/health/ready` | 200 | PostgreSQL and Qdrant readiness |
+| GET | `/documents` | 200 | List uploaded documents with pagination |
+| GET | `/documents/{document_id}` | 200 | Retrieve detailed document metadata |
 | POST | `/documents` | 201 | Upload, process and index a document |
 | POST | `/documents/{document_id}/index` | 200 | Retry vector indexing |
 | POST | `/questions/ask` | 200 | Answer a question using indexed evidence |
@@ -597,6 +601,63 @@ The public `DocumentResponse` contract contains:
 | `chunk_count` | integer |
 
 HTTP 201 is not sufficient to establish search readiness: inspect both processing and indexing status. Retry indexing through `POST /documents/{document_id}/index` using the actual document ID.
+
+### Document listing and detail
+
+The document query APIs expose public source metadata without requiring vector search, embedding generation or an LLM request.
+
+#### List documents
+
+`GET /documents` returns a paginated collection in newest-first order. Document ID provides a deterministic secondary ordering when creation timestamps are identical.
+
+| Query parameter | Default | Validation |
+|---|---:|---|
+| `limit` | 25 | Integer between 1 and 100 |
+| `offset` | 0 | Non-negative integer |
+
+The `DocumentListResponse` contract contains:
+
+| Field | Type | Description |
+|---|---|---|
+| `items` | Array of `DocumentResponse` | Documents in the requested page |
+| `total` | Integer | Total number of matching documents across all pages |
+| `limit` | Integer | Requested page size |
+| `offset` | Integer | Requested starting offset |
+
+Documents in all processing and indexing lifecycle states are included. Chunk counts represent persisted PostgreSQL chunks, not Qdrant point counts. An empty collection or an offset beyond the final page returns HTTP 200 with an empty `items` array.
+
+```powershell
+Invoke-RestMethod `
+    -Uri "http://127.0.0.1:8000/documents?limit=5&offset=0"
+```
+
+#### Retrieve document details
+
+`GET /documents/{document_id}` returns a `DocumentDetailResponse`, which extends the existing `DocumentResponse` contract with:
+
+| Field | Type |
+|---|---|
+| `updated_at` | Datetime |
+| `page_count` | Integer or null |
+| `extracted_char_count` | Integer or null |
+
+The endpoint retrieves the selected document and its persisted chunk count from PostgreSQL.
+
+```powershell
+$page = Invoke-RestMethod `
+    -Uri "http://127.0.0.1:8000/documents?limit=1&offset=0"
+
+if ($page.items.Count -gt 0) {
+    Invoke-RestMethod `
+        -Uri "http://127.0.0.1:8000/documents/$($page.items[0].id)"
+}
+```
+
+A valid but nonexistent document UUID returns HTTP 404. Invalid UUIDs and invalid pagination parameters return HTTP 422.
+
+Internal storage paths, SHA-256 hashes and raw processing errors are excluded from the public response contracts. Both query endpoints are read-only and require no database schema migration.
+
+Document deletion is deferred until coordinated relational, vector and file-storage cleanup can be implemented and validated.
 
 ### Question answering
 
@@ -968,7 +1029,11 @@ Inspect collection without executing the suite:
 python -m pytest --collect-only -q
 ```
 
-The last confirmed backend full-suite baseline was 866 passing tests, with Ruff passing. The December 19 documentation audit collected 866 tests in 59 tracked files (90.69 s in the local environment), but did not run the entire suite again.
+The latest confirmed backend full-suite baseline is 900 passing tests (99.74 seconds on December 20, 2026), with Ruff passing. This includes 34 document query tests covering pagination, deterministic ordering, persisted chunk counts, lifecycle states, response contracts, missing records, input validation and internal metadata protection.
+
+Regression testing used a uniquely named temporary Qdrant collection. The development collection retained its 68-point count before and after testing, and the temporary collection was removed afterward. An unchanged point count is an additional integrity check, not proof of complete vector-content equivalence.
+
+Live API validation passed 19 acceptance checks against healthy PostgreSQL and Qdrant dependencies. The knowledge base contained 14 documents, of which 13 had completed indexing, with 69 persisted relational chunks. These counts describe the local development environment at validation time, not fixed application requirements.
 
 Coverage areas include ingestion/storage, PDF/TXT extraction, chunking and provenance, persistence/indexing, semantic/BM25/hybrid retrieval, fusion weights, reranking, context expansion/selection/assembly, evaluation schema validation and metrics, grounded prompts, generation contracts, mocked and SDK-level provider behavior, semantic judge behavior, citation validation, API errors, request correlation, safe logging, usage/pricing and dependency readiness.
 
@@ -1036,7 +1101,9 @@ The initial backend foundation, ingestion, embeddings, retrieval, evaluation, co
 | 3.20 | Operational error handling, latency diagnostics, usage/cost, logs, tracing, readiness and local performance analysis | Complete for current scope |
 | 3.21.1 | Frontend foundation and project setup | Complete — `de89f73` |
 | 3.21.2 | Design system and responsive application shell | Complete — `de89f73` |
-| 3.21.3 | Knowledge-source management and typed API integration | Next |
+| 3.21.3 | Knowledge-source management and typed API integration | In progress |
+| 3.21.3.1 | Document listing, detail APIs and backend validation | Complete |
+| 3.21.3.2 | Typed frontend API integration foundation | Next |
 | 3.21.4 | AI assistant and citation inspection | Planned |
 | 3.21.5 | Analytics and evaluation dashboard | Planned |
 | 3.21.6 | System health and administration | Planned |
@@ -1072,7 +1139,7 @@ All dates in this table are in 2026.
 
 ### Next implementation: knowledge-source management
 
-The next milestone will audit the API/OpenAPI contract, establish a typed frontend API client and connectivity configuration, implement the document library and uploads, display processing/indexing states, and validate error and success paths against the backend. The missing document-list/detail operations will require explicit API design and implementation if needed by the interface.
+Milestone 3.21.3.1 completed the document listing and detail APIs, OpenAPI contract verification and backend regression validation. Milestone 3.21.3.2 will establish the typed frontend API client and connectivity configuration. Subsequent implementation within milestone 3.21.3 will connect the document library, uploads, processing and indexing states, and retry actions to the validated backend contracts. Frontend loading, empty, error and success states will be tested against the actual API.
 
 Subsequent milestones will connect the AI assistant and sources, evaluation/operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
 

@@ -2,14 +2,22 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.schemas.documents import DocumentResponse
+from app.api.schemas.documents import (
+    DocumentDetailResponse,
+    DocumentListResponse,
+    DocumentResponse,
+)
 from app.database.dependencies import get_db
 from app.database.models import Document
 from app.ingestion.chunking.chunker import ChunkingConfig
 from app.ingestion.extractors.base import DocumentExtractionError
+from app.ingestion.services.document_query_service import (
+    get_document_with_chunk_count,
+    list_documents,
+)
 from app.ingestion.services.document_service import (
     DuplicateDocumentError,
     persist_document,
@@ -31,6 +39,68 @@ router = APIRouter(
     prefix="/documents",
     tags=["Documents"],
 )
+
+
+@router.get(
+    "",
+    response_model=DocumentListResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_documents(
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> DocumentListResponse:
+    """Return a paginated list of uploaded documents."""
+
+    documents, total = list_documents(
+        db,
+        limit=limit,
+        offset=offset,
+    )
+
+    items = [
+        DocumentResponse.model_validate(document).model_copy(
+            update={"chunk_count": chunk_count}
+        )
+        for document, chunk_count in documents
+    ]
+
+    return DocumentListResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/{document_id}",
+    response_model=DocumentDetailResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_document_detail(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+) -> DocumentDetailResponse:
+    """Return public metadata for a single document."""
+
+    result = get_document_with_chunk_count(
+        db,
+        document_id,
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    document, chunk_count = result
+
+    return DocumentDetailResponse.model_validate(document).model_copy(
+        update={"chunk_count": chunk_count}
+    )
 
 
 @router.post(
