@@ -4,7 +4,7 @@
 
 A modular, evaluation-driven Retrieval-Augmented Generation (RAG) platform for searching organizational documents and answering natural-language questions with traceable source citations.
 
-> **Project status - December 20, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is the next implementation step.
+> **Project status - December 21, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is implemented and validated through milestone 3.21.3.2. The interactive Knowledge Sources interface is the next implementation step.
 >
 > Frontend shell baseline: `de89f73` (Milestones 3.21.1-3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). The document API extension passed the full 900-test backend regression suite on December 20, 2026. This is a development-stage platform, not a production-certified or multi-tenant service.
 
@@ -73,6 +73,9 @@ The design is guided by the following principles:
 | Document query service and API validation | 34/34 (16 service tests, 18 API tests) |
 | Live document API acceptance checks | 19/19 |
 | Live document OpenAPI contracts | Verified |
+| Frontend API and query automated tests | 50/50 |
+| Live typed frontend integration checks | 7/7 |
+| Frontend integration browser smoke test | Passed |
 | Frontend development browser acceptance | 12/12 |
 | Production HTTP smoke tests | 6/6 |
 | Production browser smoke tests | 7/7 |
@@ -761,7 +764,7 @@ FastAPI validation errors and application errors use different detail shapes. In
 
 ## Frontend workspace
 
-The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell before feature integration.
+The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell. Milestone 3.21.3.2 introduces the typed frontend API integration foundation.
 
 | Route | Intended capability | Current state |
 |---|---|---|
@@ -772,7 +775,20 @@ The frontend is a separate Next.js application in [frontend/](frontend/). Milest
 | `/admin/health` | Service health and readiness | Presentational foundation |
 | `/settings` | Appearance and application preferences | Presentational foundation; theme controlled through the shared header |
 
-The shell includes a responsive desktop/tablet/mobile layout, collapsible sidebar, mobile drawer with automatic navigation closure, route-aware header, sticky navigation controls, adaptive appearance and theme persistence. Reusable `PageHeader` and `PageContent` components maintain alignment. TanStack Query is initialized as a server-state management foundation; backend requests are not yet integrated.
+The shell includes a responsive desktop/tablet/mobile layout, collapsible sidebar, mobile drawer with automatic navigation closure, route-aware header, sticky navigation controls, adaptive appearance and theme persistence. Reusable `PageHeader` and `PageContent` components maintain alignment. TanStack Query provides the server-state management foundation. The typed API integration layer communicates with FastAPI through explicit same-origin Next.js rewrites under `/api/kip/`.
+
+The integration foundation includes:
+
+- Typed document listing, detail, upload and indexing-retry operations.
+- Runtime validation of document response contracts.
+- Structured HTTP, network and invalid-response errors.
+- Correlation ID propagation and validation-error extraction.
+- Request cancellation and multipart upload support.
+- Pagination-aware query keys and cache management.
+- Selective retries for transient query failures.
+- Cache invalidation following document mutations, without automatically retrying mutations.
+
+The integration layer passed 50 automated tests and seven live integration checks against the backend. Feature-specific pages have not yet been connected to these hooks. Interactive document management, live uploads and browser-based indexing retries remain subsequent implementation work.
 
 The optimized build and production server were validated on December 19 through 12 development browser checks, six production HTTP checks and seven production browser checks. See [frontend/README.md](frontend/README.md) for the detailed frontend architecture, commands, route layout and Windows build troubleshooting.
 
@@ -1103,7 +1119,8 @@ The initial backend foundation, ingestion, embeddings, retrieval, evaluation, co
 | 3.21.2 | Design system and responsive application shell | Complete — `de89f73` |
 | 3.21.3 | Knowledge-source management and typed API integration | In progress |
 | 3.21.3.1 | Document listing, detail APIs and backend validation | Complete |
-| 3.21.3.2 | Typed frontend API integration foundation | Next |
+| 3.21.3.2 | Typed frontend API integration foundation | Complete |
+| 3.21.3.3 | Interactive Knowledge Sources interface | Next |
 | 3.21.4 | AI assistant and citation inspection | Planned |
 | 3.21.5 | Analytics and evaluation dashboard | Planned |
 | 3.21.6 | System health and administration | Planned |
@@ -1139,7 +1156,7 @@ All dates in this table are in 2026.
 
 ### Next implementation: knowledge-source management
 
-Milestone 3.21.3.1 completed the document listing and detail APIs, OpenAPI contract verification and backend regression validation. Milestone 3.21.3.2 will establish the typed frontend API client and connectivity configuration. Subsequent implementation within milestone 3.21.3 will connect the document library, uploads, processing and indexing states, and retry actions to the validated backend contracts. Frontend loading, empty, error and success states will be tested against the actual API.
+Milestone 3.21.3.1 completed the document listing and detail APIs, OpenAPI contract verification and backend regression validation. Milestone 3.21.3.2 established the typed frontend API client, runtime response validation, same-origin gateway, query hooks and automated and live integration validation. Subsequent implementation within milestone 3.21.3 will connect the document library, uploads, processing and indexing states, and retry actions to the validated backend contracts. Frontend loading, empty, error and success states will be tested against the actual API.
 
 Subsequent milestones will connect the AI assistant and sources, evaluation/operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
 

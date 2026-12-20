@@ -1,4 +1,4 @@
-﻿# Knowledge Intelligence Platform — Frontend
+# Knowledge Intelligence Platform — Frontend
 
 The frontend application for the Knowledge Intelligence Platform (KIP), an evidence-first platform for searching, understanding, and managing organizational knowledge.
 
@@ -6,18 +6,24 @@ The application provides a responsive workspace for knowledge-source management,
 
 ## Architecture
 
-The frontend is a standalone Next.js application within the KIP repository. It is designed to communicate with the existing FastAPI backend through HTTP APIs.
+The frontend is a standalone Next.js application within the KIP repository. Its typed API integration layer communicates with the existing FastAPI backend through explicit same-origin Next.js rewrites.
 
-```text
-Next.js Frontend
-       |
-       | HTTP / REST API (planned integration)
-       |
-FastAPI Backend
-       |
-       +-- PostgreSQL
-       +-- Qdrant
-       +-- Retrieval and Generation Services
+```mermaid
+flowchart TD
+    UI["Next.js Workspace"]
+    QUERY["TanStack Query Hooks"]
+    API["Typed API Client and Runtime Decoders"]
+    GATEWAY["Next.js Gateway: /api/kip/*"]
+    BACKEND["FastAPI Backend"]
+    PG["PostgreSQL"]
+    QDRANT["Qdrant"]
+
+    UI -.->|Feature integration next| QUERY
+    QUERY --> API
+    API --> GATEWAY
+    GATEWAY --> BACKEND
+    BACKEND --> PG
+    BACKEND --> QDRANT
 ```
 
 Business logic, document processing, retrieval, generation, citation validation, and persistence remain the responsibility of the backend.
@@ -32,7 +38,7 @@ Business logic, document processing, retrieval, generation, citation validation,
 | Tailwind CSS v4 | Styling and design tokens |
 | shadcn/ui | Reusable UI components |
 | Base UI | Accessible component primitives |
-| TanStack Query | Server-state management foundation |
+| TanStack Query | Server-state management, caching and mutations |
 | next-themes | Appearance and theme management |
 | Lucide React | Application icons |
 | ESLint | Static code analysis |
@@ -51,7 +57,19 @@ Business logic, document processing, retrieval, generation, citation validation,
 - Accessible navigation and keyboard interactions.
 - Production compilation and static prerendering.
 
-Feature-specific pages currently provide the application structure for subsequent backend integration. They do not yet expose live backend data.
+The typed frontend integration foundation includes:
+
+- Same-origin API gateway through explicit Next.js rewrites.
+- Typed document list, detail, upload and indexing-retry operations.
+- Runtime response validation and public-field selection.
+- Structured API errors and correlation ID propagation.
+- HTTP validation-error extraction without exposing raw inputs.
+- Request cancellation and multipart upload support.
+- Pagination-aware query keys and cached document responses.
+- Selective retries for transient query errors.
+- Mutation-driven cache invalidation without automatic mutation retries.
+
+Feature-specific pages remain presentational foundations. The API functions and query hooks are implemented and validated, but interactive document workflows are not yet connected to the workspace interface.
 
 ## Application Routes
 
@@ -89,7 +107,24 @@ frontend/
 │   │   ├── providers.tsx
 │   │   └── theme-switcher.tsx
 │   ├── hooks/
+│   │   ├── use-documents.ts
+│   │   └── use-mobile.ts
 │   └── lib/
+│       ├── api/
+│       │   ├── contracts/
+│       │   │   └── documents.ts
+│       │   ├── decoders/
+│       │   │   └── documents.ts
+│       │   ├── client.ts
+│       │   └── documents.ts
+│       ├── queries/
+│       │   └── documents.ts
+│       └── utils.ts
+├── tests/
+│   ├── api-client.test.mjs
+│   ├── document-decoders.test.mjs
+│   ├── document-queries.test.mjs
+│   └── documents-api.test.mjs
 ├── AGENTS.md
 ├── components.json
 ├── eslint.config.mjs
@@ -101,7 +136,7 @@ frontend/
 
 ## Prerequisites
 
-- Node.js 20.9 or later.
+- Node.js 24 recommended for the complete workflow, including native TypeScript execution in automated tests.
 - npm.
 - Git.
 
@@ -118,13 +153,71 @@ npm ci
 
 Use `npm ci` to install dependencies from the committed lockfile.
 
-## Development
+## Backend Connectivity
 
-```powershell
-npm run dev
+The frontend communicates with FastAPI using relative API paths handled by Next.js.
+
+The default backend origin is:
+
+```text
+http://127.0.0.1:8000
 ```
 
-Open http://localhost:3000 in a browser.
+To override it, create an optional `frontend/.env.local` file:
+
+```dotenv
+KIP_API_BASE_URL=http://127.0.0.1:8000
+```
+
+The configuration accepts an HTTP or HTTPS origin without credentials, a non-root path, query parameters or a fragment. Keep this configuration server-side and do not commit local environment files.
+
+Restart the development server after configuration changes. Rebuild the production application when changing the backend rewrite destination.
+
+### API gateway routes
+
+| Frontend gateway | Backend endpoint | Method |
+|---|---|---|
+| `/api/kip/documents` | `/documents` | GET, POST |
+| `/api/kip/documents/{documentId}` | `/documents/{document_id}` | GET |
+| `/api/kip/documents/{documentId}/index` | `/documents/{document_id}/index` | POST |
+| `/api/kip/health` | `/health` | GET |
+| `/api/kip/health/ready` | `/health/ready` | GET |
+
+The same-origin gateway avoids requiring direct cross-origin browser requests. It is a connectivity mechanism, not an authentication or authorization boundary.
+
+### Server-state management
+
+Document list and detail queries use normalized query keys, a 30-second stale time and selective transient-error retries. Pagination retains previous page data during transitions.
+
+Upload and indexing-retry mutations do not retry automatically. They invalidate affected list and detail queries after settlement so the frontend can recover authoritative backend state.
+
+## Development
+
+Keep PostgreSQL and Qdrant available before starting the backend.
+
+In a dedicated PowerShell terminal, from the repository root with the Python virtual environment activated:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+In a separate terminal, from the frontend directory:
+
+```powershell
+npm run dev -- --hostname 127.0.0.1 --port 3000
+```
+
+Open http://127.0.0.1:3000 in a browser.
+
+Verify backend readiness and gateway connectivity:
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/health/ready"
+Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/kip/health/ready"
+Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/kip/documents?limit=5&offset=0"
+```
+
+Both application servers must remain running for live integration checks.
 
 ## Code Validation
 
@@ -140,6 +233,14 @@ Run TypeScript validation:
 npx tsc --noEmit
 ```
 
+Run frontend automated tests:
+
+```powershell
+npm test
+```
+
+The test suite uses the Node.js test runner and native TypeScript execution. It validates API transport, runtime document decoders, document operations, query behavior and mutation invalidation using controlled fetch responses.
+
 ## Production Build
 
 ```powershell
@@ -151,10 +252,10 @@ The production configuration uses Turbopack with Cache Components and Partial Pr
 Start the compiled application:
 
 ```powershell
-npm run start
+npm run start -- --hostname 127.0.0.1 --port 3000
 ```
 
-Open http://localhost:3000.
+Open http://127.0.0.1:3000.
 
 Stop the development server before starting the production server on the same port.
 
@@ -203,7 +304,39 @@ The application shell was validated through:
 | Production HTTP smoke tests | 6/6 |
 | Production browser smoke tests | 7/7 |
 
-These results validate the frontend foundation and application shell. They do not constitute backend integration, security, accessibility certification, or load-testing results.
+These results establish the application shell baseline for milestones 3.21.1 and 3.21.2.
+
+### Typed API integration baseline
+
+Milestone 3.21.3.2 was validated through the following additional checks:
+
+| Validation | Result |
+|---|---|
+| API client automated tests | 13/13 |
+| Document decoder automated tests | 12/12 |
+| Document API automated tests | 11/11 |
+| Document query and mutation automated tests | 14/14 |
+| Total frontend automated tests | 50/50 |
+| Live integration checks | 7/7 |
+| ESLint | Passed |
+| TypeScript | Passed |
+| Production browser smoke test | Passed |
+
+The seven live checks verified:
+
+1. Document listing.
+2. Document detail retrieval.
+3. TanStack Query cache population.
+4. Structured HTTP 404 handling.
+5. Structured HTTP 422 handling.
+6. Correlation ID propagation.
+7. Dependency readiness through the gateway.
+
+HTTP 404 and 422 responses are intentional negative-path acceptance checks.
+
+Node.js may report non-fatal MODULE_TYPELESS_PACKAGE_JSON warnings when running the TypeScript modules directly. The current test configuration retains the existing application module configuration.
+
+These results do not establish interactive document workflow coverage, security certification, accessibility certification or production load-testing readiness.
 
 ## Engineering Principles
 
@@ -224,7 +357,10 @@ Consult `AGENTS.md` and the installed Next.js documentation before introducing f
 |---|---|
 | 3.21.1 | Frontend foundation and project setup |
 | 3.21.2 | Design system and application shell |
-| 3.21.3 | Knowledge-source management |
+| 3.21.3 | Knowledge-source management (in progress) |
+| 3.21.3.1 | Document listing and detail APIs (complete) |
+| 3.21.3.2 | Typed frontend API integration (complete) |
+| 3.21.3.3 | Interactive Knowledge Sources interface (next) |
 | 3.21.4 | AI assistant and citation inspection |
 | 3.21.5 | Analytics and evaluation dashboard |
 | 3.21.6 | System health and administration |
