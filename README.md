@@ -4,7 +4,7 @@
 
 A modular, evaluation-driven Retrieval-Augmented Generation (RAG) platform for searching organizational documents and answering natural-language questions with traceable source citations.
 
-> **Project status - December 21, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is implemented and validated through milestone 3.21.3.2. The interactive Knowledge Sources interface is the next implementation step.
+> **Project status - December 22, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is implemented and validated through milestone 3.21.3.2. The interactive Knowledge Sources workspace is implemented and validated through milestone 3.21.3.3, including live document uploads, detail inspection and indexing recovery. The AI assistant and citation inspection interface is the next implementation step.
 >
 > Frontend shell baseline: `de89f73` (Milestones 3.21.1-3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). The document API extension passed the full 900-test backend regression suite on December 20, 2026. This is a development-stage platform, not a production-certified or multi-tenant service.
 
@@ -63,7 +63,7 @@ The design is guided by the following principles:
 | Evaluation | Retrieval benchmarks, chunking-invariant analysis, 30-case deterministic answer-quality evaluation and opt-in semantic judging |
 | Observability | Stage latency, model token usage, optional cost estimates, structured JSON events and request correlation |
 | Reliability | Independent processing/indexing states, indexing retry, safe API errors, application lifecycle and dependency readiness |
-| Frontend | Six-route Next.js workspace, responsive navigation, light/dark/system themes and reusable page layouts |
+| Frontend | Six-route Next.js workspace, responsive navigation, themes, typed API integration and interactive knowledge-source management |
 
 ### Validation snapshot
 
@@ -73,16 +73,22 @@ The design is guided by the following principles:
 | Document query service and API validation | 34/34 (16 service tests, 18 API tests) |
 | Live document API acceptance checks | 19/19 |
 | Live document OpenAPI contracts | Verified |
-| Frontend API and query automated tests | 50/50 |
+| Typed frontend API and query baseline | 50/50 |
+| Current frontend automated regression suite | 67/67 |
 | Live typed frontend integration checks | 7/7 |
 | Frontend integration browser smoke test | Passed |
 | Frontend development browser acceptance | 12/12 |
 | Production HTTP smoke tests | 6/6 |
 | Production browser smoke tests | 7/7 |
 | Frontend production build | Passed; 9/9 static pages generated |
+| Knowledge Sources upload acceptance | 9/9 manual checks |
+| Live indexing failure and recovery | Passed |
+| Repeated indexing idempotency | Passed; six vector points and unchanged point IDs |
+| Knowledge Sources production smoke checks | 13/13 |
+| Acceptance environment cleanup | Passed; development baseline preserved |
 | December 18 answer-quality benchmark | 30 cases; 25 assessable for answer-versus-abstention behavior |
 
-The test collection check was not a fresh full-suite execution. Frontend checks validate the application shell, not backend integration. Benchmark results and limitations are explained below.
+The 900-test backend regression result is the preserved December 20, 2026 baseline. The frontend regression suite and live acceptance checks were subsequently validated through milestone 3.21.3.3. Historical shell-only checks remain distinct from the newer backend-connected workspace checks. Benchmark results and limitations are explained below.
 
 ## System architecture
 
@@ -90,9 +96,9 @@ The test collection check was not a fresh full-suite execution. Frontend checks 
 
 ```mermaid
 flowchart TB
-    UI["Next.js workspace<br/>Application shell implemented"]
+    UI["Next.js workspace<br/>Knowledge Sources integrated"]
     API["FastAPI application<br/>Request correlation and error handling"]
-    UI -. "Live HTTP integration pending" .-> API
+    UI -->|"Same-origin document and health API gateway"| API
     API --> DOC["Document ingestion API"]
     API --> QA["Question answering API"]
     API --> HEALTH["Liveness and dependency readiness"]
@@ -116,7 +122,7 @@ flowchart TB
     QA -. "Benchmark requests" .-> EVAL["Retrieval and answer-quality evaluation"]
 ```
 
-The backend exposes a working HTTP API, subject to local service availability and valid generation-provider configuration. The frontend currently supplies navigation and presentational page foundations; it does not yet consume live document, answer or health data.
+The backend exposes a working HTTP API, subject to local service availability and valid generation-provider configuration. The frontend consumes live document data through the typed same-origin gateway. Health gateway connectivity is validated; interactive question answering, analytics and system health pages remain subsequent implementation work.
 
 Observability spans the application and request lifecycle. Evaluation is a separate engineering workflow, not an additional LLM judge call on every user question.
 
@@ -764,12 +770,12 @@ FastAPI validation errors and application errors use different detail shapes. In
 
 ## Frontend workspace
 
-The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell. Milestone 3.21.3.2 introduces the typed frontend API integration foundation.
+The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell, milestone 3.21.3.2 introduces typed API integration, and milestone 3.21.3.3 connects the interactive Knowledge Sources workspace to the backend.
 
 | Route | Intended capability | Current state |
 |---|---|---|
 | `/` | Workspace overview | Navigation and overview implemented |
-| `/documents` | Knowledge-source library and upload | Presentational foundation |
+| `/documents` | Knowledge-source library and upload | Live listing, pagination, details, uploads and indexing recovery implemented |
 | `/assistant` | AI question answering and evidence inspection | Presentational foundation |
 | `/analytics` | Evaluation and operational metrics | Presentational foundation |
 | `/admin/health` | Service health and readiness | Presentational foundation |
@@ -788,9 +794,22 @@ The integration foundation includes:
 - Selective retries for transient query failures.
 - Cache invalidation following document mutations, without automatically retrying mutations.
 
-The integration layer passed 50 automated tests and seven live integration checks against the backend. Feature-specific pages have not yet been connected to these hooks. Interactive document management, live uploads and browser-based indexing retries remain subsequent implementation work.
+The integration layer passed 50 automated tests and seven live integration checks against the backend. Milestone 3.21.3.3 builds on this foundation with the interactive Knowledge Sources workspace.
 
-The optimized build and production server were validated on December 19 through 12 development browser checks, six production HTTP checks and seven production browser checks. See [frontend/README.md](frontend/README.md) for the detailed frontend architecture, commands, route layout and Windows build troubleshooting.
+Implemented document workflows include:
+
+- Live document listing and server-side pagination, with desktop tables and responsive mobile document cards.
+- Independent processing and indexing status indicators.
+- Document detail inspection, including extraction metadata, file information and UTC timestamps.
+- PDF and TXT uploads with client-side extension, empty-file and 10 MiB size-limit validation; backend validation remains authoritative.
+- Duplicate-document and invalid-upload feedback, including structured API errors and correlation IDs when available.
+- Indexing actions for successfully processed documents with pending or failed indexing and extracted chunks.
+- Indexing submission protection, progress and outcome feedback, with mutation-driven library and detail refresh.
+- Loading, empty, success and error states, including recovery from a blocked document API request.
+
+Live acceptance testing used an isolated PostgreSQL database, Qdrant collection and upload directory with separate application ports. A deliberately unavailable vector-store connection produced a genuine indexing failure; restoring connectivity allowed the original document to be indexed without another upload. Repeated indexing preserved all six acceptance vector identifiers. Acceptance resources were removed after validation, while the development baseline of 14 documents, 69 chunks and 68 vector points was preserved.
+
+The December 19 shell validation remains the historical baseline. The December 22 Knowledge Sources validation passed 67 automated frontend tests, 13 production smoke checks, production browser smoke testing and a production build with 9/9 static pages generated. See [frontend/README.md](frontend/README.md) for the detailed frontend architecture, commands, route layout, acceptance results and Windows build troubleshooting.
 
 ## Repository structure
 
@@ -833,7 +852,7 @@ knowledge-intelligence-platform/
 ├── frontend/
 │   ├── src/
 │   │   ├── app/             # App Router, workspace group, root layout
-│   │   ├── components/      # application shell and shadcn/ui components
+│   │   ├── components/      # application shell, document workspace and UI components
 │   │   ├── hooks/
 │   │   └── lib/
 │   ├── AGENTS.md
@@ -1062,6 +1081,7 @@ From `frontend/`:
 ```powershell
 npm run lint
 npx tsc --noEmit
+npm test
 npm run build
 ```
 
@@ -1077,7 +1097,20 @@ The validated baseline includes:
 
 Browser validation covered active navigation, desktop collapse/expand, mobile drawer behavior, viewport adaptation, light/dark/system switching, refresh persistence and runtime/hydration behavior in a clean browser session. The final post-cleanup production build passed; subsequent formatting-only line-ending normalization passed Git diff validation.
 
-The 25 acceptance checks are manual/browser and HTTP checks of the frontend shell. Live frontend-to-backend integration, full accessibility auditing, independent security assessment and automated end-to-end coverage are future work.
+The 25 original acceptance checks establish the historical frontend shell baseline. Subsequent milestones added live document API integration and interactive Knowledge Sources validation.
+
+| Current validation | Result |
+|---|---|
+| Frontend automated regression tests | 67/67 |
+| Live typed API integration checks | 7/7 (milestone 3.21.3.2) |
+| Manual upload acceptance | 9/9 |
+| Indexing failure, recovery and idempotency | Passed |
+| Responsive document layouts and API error recovery | Verified |
+| Production HTTP and API smoke checks | 13/13 |
+| Production browser smoke check | Passed |
+| Production compilation and static page generation | Passed (9/9) |
+
+Pending indexing eligibility is covered by automated tests; the live failure-recovery scenario exercised failed indexing. These results do not establish full accessibility auditing, independent security assessment, automated browser end-to-end coverage or production load-testing readiness.
 
 ## Security and current limitations
 
@@ -1086,7 +1119,7 @@ KIP is an MVP for controlled development. Before using confidential or regulated
 | Area | Current state / next requirement |
 |---|---|
 | Identity and authorization | Authentication, role enforcement, document-level authorization and tenant isolation are not implemented |
-| Document API | Add appropriate listing/detail/management operations and safe cross-store lifecycle controls |
+| Document API | Listing, detail, uploads and indexing retries implemented; coordinated deletion and additional cross-store lifecycle controls remain future work |
 | Upload security | Type/size validation and deduplication exist; stronger untrusted-file scanning and upload policies remain necessary |
 | Prompt and evidence security | Grounding and citation IDs do not prevent every prompt-injection or unsupported-claim risk |
 | Processing reliability | Processing/indexing run within the request path; durable background workers and restart-safe recovery remain future work |
@@ -1096,7 +1129,7 @@ KIP is an MVP for controlled development. Before using confidential or regulated
 | Model quality | Small synthetic corpus, lexical proxies and optional model-assisted judgments; broader independently adjudicated evaluation is needed |
 | Observability | Structured logs and per-request diagnostics exist; durable telemetry storage, dashboards, alerting and distributed tracing are not complete |
 | Provider and costs | Usage/cost estimates depend on provider metadata and verified pricing; no public analytics endpoint yet |
-| Client integration | Six UI routes and shell are present; live API client, data views, error/empty states and end-to-end integration are pending |
+| Client integration | Knowledge Sources is integrated with live APIs; interactive assistant, analytics, system health, settings and broader end-to-end validation remain future work |
 | Deployment | Local Docker services; pinned immutable images, TLS, secret management, rate limits, resource controls and recovery procedures remain to be finalized |
 
 Review log retention, redact sensitive data, and use approved credentials and isolated development databases. The frontend should not receive the server-side OpenAI API key. Before deploying to multi-organization environments, enforce document scope server-side; the current optional document filter is not an authorization mechanism.
@@ -1117,11 +1150,11 @@ The initial backend foundation, ingestion, embeddings, retrieval, evaluation, co
 | 3.20 | Operational error handling, latency diagnostics, usage/cost, logs, tracing, readiness and local performance analysis | Complete for current scope |
 | 3.21.1 | Frontend foundation and project setup | Complete — `de89f73` |
 | 3.21.2 | Design system and responsive application shell | Complete — `de89f73` |
-| 3.21.3 | Knowledge-source management and typed API integration | In progress |
-| 3.21.3.1 | Document listing, detail APIs and backend validation | Complete |
-| 3.21.3.2 | Typed frontend API integration foundation | Complete |
-| 3.21.3.3 | Interactive Knowledge Sources interface | Next |
-| 3.21.4 | AI assistant and citation inspection | Planned |
+| 3.21.3 | Knowledge-source management and typed API integration | Complete for current scope |
+| 3.21.3.1 | Document listing, detail APIs and backend validation | Complete - `dbbe409` |
+| 3.21.3.2 | Typed frontend API integration foundation | Complete - `b677e9b` |
+| 3.21.3.3 | Interactive Knowledge Sources interface | Complete |
+| 3.21.4 | AI assistant and citation inspection | Next |
 | 3.21.5 | Analytics and evaluation dashboard | Planned |
 | 3.21.6 | System health and administration | Planned |
 | 3.21.7 | Backend integration, security and end-to-end validation | Planned |
@@ -1151,14 +1184,16 @@ The original Streamlit proposal was superseded by the selected Next.js/React arc
 | `d435a3f` | Dec 17 | Qdrant host and performance-log hygiene |
 | `4cbfd64` | Dec 18 | Preserve full 30-case answer-quality baseline |
 | `de89f73` | Dec 19 | Frontend foundation and application shell |
+| `dbbe409` | Dec 20 | Document listing, detail APIs and backend validation |
+| `b677e9b` | Dec 21 | Typed frontend API integration |
 
 All dates in this table are in 2026.
 
-### Next implementation: knowledge-source management
+### Next implementation: AI assistant and citation inspection
 
-Milestone 3.21.3.1 completed the document listing and detail APIs, OpenAPI contract verification and backend regression validation. Milestone 3.21.3.2 established the typed frontend API client, runtime response validation, same-origin gateway, query hooks and automated and live integration validation. Subsequent implementation within milestone 3.21.3 will connect the document library, uploads, processing and indexing states, and retry actions to the validated backend contracts. Frontend loading, empty, error and success states will be tested against the actual API.
+Milestone 3.21.3 completed the document listing and detail contracts, typed API integration and interactive Knowledge Sources workspace. The next implementation, milestone 3.21.4, will connect the AI assistant to the existing question-answering API and expose grounded answers, source citations, insufficient-evidence feedback and request states.
 
-Subsequent milestones will connect the AI assistant and sources, evaluation/operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
+Subsequent milestones will connect evaluation and operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
 
 ## Development workflow
 

@@ -18,7 +18,7 @@ flowchart TD
     PG["PostgreSQL"]
     QDRANT["Qdrant"]
 
-    UI -.->|Feature integration next| QUERY
+    UI -->|Knowledge Sources| QUERY
     QUERY --> API
     API --> GATEWAY
     GATEWAY --> BACKEND
@@ -69,14 +69,29 @@ The typed frontend integration foundation includes:
 - Selective retries for transient query errors.
 - Mutation-driven cache invalidation without automatic mutation retries.
 
-Feature-specific pages remain presentational foundations. The API functions and query hooks are implemented and validated, but interactive document workflows are not yet connected to the workspace interface.
+The Knowledge Sources workspace is connected to the validated document API and query hooks.
+
+Implemented document features:
+
+- Live document library with server-side pagination and manual refresh.
+- Responsive document tables and mobile cards with bounded filename wrapping.
+- Independent processing and indexing badges.
+- Document detail sheet with extraction metadata, file information, document ID and UTC timestamps.
+- Upload sheet for PDF and TXT documents, with client-side validation and backend-authoritative content checks.
+- Upload submission protection, duplicate conflict feedback and partial-success reporting when indexing fails.
+- Contextual Index document and Retry indexing actions for eligible processed documents.
+- Indexing progress, success and failure feedback, including request IDs when available.
+- Automatic query invalidation following uploads and indexing operations.
+- Loading skeletons, empty-library feedback and recoverable API error states.
+
+The assistant, analytics, system health and settings pages remain presentational foundations for subsequent feature integration.
 
 ## Application Routes
 
 | Route | Purpose |
 |---|---|
 | `/` | Workspace overview |
-| `/documents` | Knowledge-source management |
+| `/documents` | Live knowledge-source library, details, uploads and indexing recovery |
 | `/assistant` | Evidence-first AI assistant |
 | `/analytics` | Evaluation and operational analytics |
 | `/admin/health` | System health and readiness |
@@ -99,6 +114,13 @@ frontend/
 │   │   ├── globals.css
 │   │   └── layout.tsx
 │   ├── components/
+│   │   ├── documents/
+│   │   │   ├── document-detail-sheet.tsx
+│   │   │   ├── document-list.tsx
+│   │   │   ├── document-pagination.tsx
+│   │   │   ├── document-status-badge.tsx
+│   │   │   ├── document-upload-sheet.tsx
+│   │   │   └── documents-workspace.tsx
 │   │   ├── ui/
 │   │   ├── app-header.tsx
 │   │   ├── app-sidebar.tsx
@@ -117,13 +139,20 @@ frontend/
 │       │   │   └── documents.ts
 │       │   ├── client.ts
 │       │   └── documents.ts
+│       ├── documents/
+│       │   ├── formatting.ts
+│       │   ├── indexing-action.ts
+│       │   └── upload-validation.ts
 │       ├── queries/
 │       │   └── documents.ts
 │       └── utils.ts
 ├── tests/
 │   ├── api-client.test.mjs
 │   ├── document-decoders.test.mjs
+│   ├── document-formatting.test.mjs
+│   ├── document-indexing-action.test.mjs
 │   ├── document-queries.test.mjs
+│   ├── document-upload-validation.test.mjs
 │   └── documents-api.test.mjs
 ├── AGENTS.md
 ├── components.json
@@ -239,7 +268,7 @@ Run frontend automated tests:
 npm test
 ```
 
-The test suite uses the Node.js test runner and native TypeScript execution. It validates API transport, runtime document decoders, document operations, query behavior and mutation invalidation using controlled fetch responses.
+The test suite uses the Node.js test runner and native TypeScript execution. It validates API transport, runtime document decoders, document operations, query behavior and mutation invalidation using controlled fetch responses, together with document formatting, upload validation and indexing-action eligibility.
 
 ## Production Build
 
@@ -336,7 +365,37 @@ HTTP 404 and 422 responses are intentional negative-path acceptance checks.
 
 Node.js may report non-fatal MODULE_TYPELESS_PACKAGE_JSON warnings when running the TypeScript modules directly. The current test configuration retains the existing application module configuration.
 
-These results do not establish interactive document workflow coverage, security certification, accessibility certification or production load-testing readiness.
+These results establish the typed integration baseline, not interactive workflow coverage by themselves.
+
+### Knowledge Sources workspace baseline
+
+Milestone 3.21.3.3 was validated on December 21-22, 2026 through isolated live acceptance testing and production verification.
+
+| Validation | Result |
+|---|---|
+| Previous typed integration tests | 50/50 |
+| Document formatting tests | 5/5 |
+| Upload validation tests | 7/7 |
+| Indexing eligibility tests | 5/5 |
+| Total frontend automated tests | 67/67 |
+| Manual document upload acceptance | 9/9 |
+| Genuine indexing failure and retry failure | Passed |
+| Successful indexing recovery | Passed |
+| Repeated indexing and vector identity | Passed |
+| Responsive desktop, tablet and mobile layouts | Verified |
+| Document API connectivity error and recovery | Verified |
+| Production build and static page generation | Passed; 9/9 |
+| Production HTTP and API smoke checks | 13/13 |
+| Production browser smoke check | Passed |
+| Acceptance resource cleanup | Passed |
+
+The upload acceptance checks used synthetic PDF and TXT files, including empty, oversized, unsupported, duplicate and invalid-content cases.
+
+Failure recovery was tested by temporarily directing only the isolated acceptance backend to an unavailable Qdrant port. The document remained successfully processed with failed indexing. After restoring connectivity, the browser retry action indexed the original document. A repeated indexing request preserved all six acceptance vector IDs.
+
+The three acceptance documents, six chunks and six vector points were isolated from the development corpus. The test database, vector collection and upload storage were removed after validation. The development baseline remained 14 documents, 69 chunks and 68 vector points.
+
+Pending indexing eligibility is covered by automated tests, while live recovery exercised failed indexing. These checks are development-stage acceptance evidence, not security or accessibility certification, automated browser end-to-end coverage or production load-testing readiness.
 
 ## Engineering Principles
 
@@ -357,11 +416,11 @@ Consult `AGENTS.md` and the installed Next.js documentation before introducing f
 |---|---|
 | 3.21.1 | Frontend foundation and project setup |
 | 3.21.2 | Design system and application shell |
-| 3.21.3 | Knowledge-source management (in progress) |
+| 3.21.3 | Knowledge-source management (complete for current scope) |
 | 3.21.3.1 | Document listing and detail APIs (complete) |
 | 3.21.3.2 | Typed frontend API integration (complete) |
-| 3.21.3.3 | Interactive Knowledge Sources interface (next) |
-| 3.21.4 | AI assistant and citation inspection |
+| 3.21.3.3 | Interactive Knowledge Sources interface (complete) |
+| 3.21.4 | AI assistant and citation inspection (next) |
 | 3.21.5 | Analytics and evaluation dashboard |
 | 3.21.6 | System health and administration |
 | 3.21.7 | Backend integration, security, and end-to-end validation |
