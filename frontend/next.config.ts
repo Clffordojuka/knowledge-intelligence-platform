@@ -43,6 +43,10 @@ const nextConfig: NextConfig = {
         destination: `${backend}/documents/:documentId/index`,
       },
       {
+        source: "/api/kip/questions/ask",
+        destination: `${backend}/questions/ask`,
+      },
+      {
         source: "/api/kip/health",
         destination: `${backend}/health`,
       },
