@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.routes.analytics import router as analytics_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.health import router as health_router
 from app.api.routes.questions import router as questions_router
@@ -120,6 +121,7 @@ app.add_exception_handler(Exception, handle_unhandled_exception)
 app.include_router(documents_router)
 app.include_router(questions_router)
 app.include_router(health_router)
+app.include_router(analytics_router)
 
 
 @app.get("/health", tags=["Health"])
