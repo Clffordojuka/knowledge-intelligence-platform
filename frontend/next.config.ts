@@ -47,6 +47,14 @@ const nextConfig: NextConfig = {
         destination: `${backend}/questions/ask`,
       },
       {
+        source: "/api/kip/analytics/reports",
+        destination: `${backend}/analytics/reports`,
+      },
+      {
+        source: "/api/kip/analytics/reports/:reportId",
+        destination: `${backend}/analytics/reports/:reportId`,
+      },
+      {
         source: "/api/kip/health",
         destination: `${backend}/health`,
       },
