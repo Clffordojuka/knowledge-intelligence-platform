@@ -4,9 +4,11 @@
 
 A modular, evaluation-driven Retrieval-Augmented Generation (RAG) platform for searching organizational documents and answering natural-language questions with traceable source citations.
 
-> **Project status - December 22, 2026:** The core backend engineering phase is complete for the current MVP scope. Document ingestion, hybrid retrieval, bounded context assembly, OpenAI-backed generation, citation validation, answer-quality evaluation, operational diagnostics and dependency readiness have been implemented and tested. The Next.js frontend foundation and responsive workspace shell are production-build validated. Paginated document listing and document detail APIs are implemented and validated through milestone 3.21.3.1. Typed frontend API integration is implemented and validated through milestone 3.21.3.2. The interactive Knowledge Sources workspace is implemented and validated through milestone 3.21.3.3, including live document uploads, detail inspection and indexing recovery. The AI assistant and citation inspection interface is the next implementation step.
+> **Project status - December 26, 2026:** KIP has completed the core Retrieval-Augmented Generation (RAG) backend and four integrated frontend workspaces for its current MVP scope. These include document ingestion and indexing recovery, hybrid retrieval, bounded evidence context assembly, OpenAI-backed grounded generation, citation inspection, historical evaluation analytics and live dependency health monitoring.
 >
-> Frontend shell baseline: `de89f73` (Milestones 3.21.1-3.21.2); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). The document API extension passed the full 900-test backend regression suite on December 20, 2026. This is a development-stage platform, not a production-certified or multi-tenant service.
+> The latest backend regression baseline records 1,074 passing tests and one skipped test. The frontend has passed 346 automated tests, ESLint, TypeScript and a local production build. The Settings workspace is the next milestone.
+>
+> Latest engineering checkpoint: `3e0698a` (Milestone 3.21.6); preserved answer-quality baseline: `4cbfd64` (December 18, 2026). KIP is a development-stage AI engineering portfolio project, not a production-certified or multi-tenant service.
 
 ## Table of contents
 
@@ -60,35 +62,36 @@ The design is guided by the following principles:
 | Context | Optional reranking, neighboring-chunk expansion, experimental context selection and deduplicated context assembly |
 | Generation | OpenAI Responses API integration behind a provider-independent service, structured outputs, configurable timeouts and retries |
 | Grounding | Evidence construction, citation registry, citation-ID validation and explicit abstention |
-| Evaluation | Retrieval benchmarks, chunking-invariant analysis, 30-case deterministic answer-quality evaluation and opt-in semantic judging |
+| Evaluation | Retrieval benchmarks, chunking-invariant analysis, 30-case deterministic answer-quality evaluation, opt-in semantic judging and a validated historical-report API |
 | Observability | Stage latency, model token usage, optional cost estimates, structured JSON events and request correlation |
 | Reliability | Independent processing/indexing states, indexing retry, safe API errors, application lifecycle and dependency readiness |
-| Frontend | Six-route Next.js workspace, responsive navigation, themes, typed API integration and interactive knowledge-source management |
+| Frontend | Responsive Next.js workspace, typed API integration, knowledge-source management, grounded question answering, historical evaluation analytics and live system health |
 
 ### Validation snapshot
 
 | Evidence | Result |
 |---|---|
-| Latest confirmed backend regression baseline | 900 passing tests (December 20, 2026) |
-| Document query service and API validation | 34/34 (16 service tests, 18 API tests) |
-| Live document API acceptance checks | 19/19 |
-| Live document OpenAPI contracts | Verified |
-| Typed frontend API and query baseline | 50/50 |
-| Current frontend automated regression suite | 67/67 |
-| Live typed frontend integration checks | 7/7 |
-| Frontend integration browser smoke test | Passed |
-| Frontend development browser acceptance | 12/12 |
-| Production HTTP smoke tests | 6/6 |
-| Production browser smoke tests | 7/7 |
+| Latest backend regression baseline (Dec 24) | 1,074 passed, 1 skipped |
+| Backend Ruff validation | Passed |
+| Frontend regression suite (Dec 26) | 346/346 |
+| Frontend ESLint and TypeScript | Passed |
 | Frontend production build | Passed; 9/9 static pages generated |
+| Production application routes | 6/6 HTTP 200 |
 | Knowledge Sources upload acceptance | 9/9 manual checks |
-| Live indexing failure and recovery | Passed |
-| Repeated indexing idempotency | Passed; six vector points and unchanged point IDs |
-| Knowledge Sources production smoke checks | 13/13 |
-| Acceptance environment cleanup | Passed; development baseline preserved |
-| December 18 answer-quality benchmark | 30 cases; 25 assessable for answer-versus-abstention behavior |
+| Indexing failure, recovery and idempotency | Passed |
+| AI Assistant checkpoint (Dec 23) | 166 frontend tests passed |
+| Evaluation Analytics regression tests | 136/136 |
+| Registered evaluation reports | 9 |
+| Production analytics gateway acceptance | 11 requests validated |
+| System Health regression tests | 44/44 |
+| Health degradation, timeout and recovery | Passed |
+| Production health gateway acceptance | Both endpoints validated |
+| Desktop, tablet and mobile presentation | Verified |
+| December 18 answer-quality benchmark | 30 cases; 25 behavior-assessable |
 
-The 900-test backend regression result is the preserved December 20, 2026 baseline. The frontend regression suite and live acceptance checks were subsequently validated through milestone 3.21.3.3. Historical shell-only checks remain distinct from the newer backend-connected workspace checks. Benchmark results and limitations are explained below.
+Earlier checkpoints remain distinct: 900 backend tests passed on December 20, and 67 frontend tests passed after the Knowledge Sources milestone on December 22.
+
+These results describe local development and production-build acceptance. They do not constitute production certification, security auditing, load testing or measured code coverage.
 
 ## System architecture
 
@@ -96,12 +99,14 @@ The 900-test backend regression result is the preserved December 20, 2026 baseli
 
 ```mermaid
 flowchart TB
-    UI["Next.js workspace<br/>Knowledge Sources integrated"]
+    UI["Next.js workspace<br/>Documents, Assistant, Analytics, System Health"]
     API["FastAPI application<br/>Request correlation and error handling"]
-    UI -->|"Same-origin document and health API gateway"| API
+    UI -->|"Same-origin typed API gateway"| API
     API --> DOC["Document ingestion API"]
     API --> QA["Question answering API"]
     API --> HEALTH["Liveness and dependency readiness"]
+    API --> REPORTS["Read-only evaluation report API"]
+    REPORTS --> ARTIFACTS[("Historical evaluation artifacts")]
     DOC --> EX["Validation, storage, extraction,<br/>cleaning and chunking"]
     EX --> PG[("PostgreSQL")]
     EX --> EMB["Sentence Transformer embeddings"]
@@ -122,7 +127,7 @@ flowchart TB
     QA -. "Benchmark requests" .-> EVAL["Retrieval and answer-quality evaluation"]
 ```
 
-The backend exposes a working HTTP API, subject to local service availability and valid generation-provider configuration. The frontend consumes live document data through the typed same-origin gateway. Health gateway connectivity is validated; interactive question answering, analytics and system health pages remain subsequent implementation work.
+The frontend communicates with FastAPI through explicit typed same-origin gateway routes. Knowledge Sources and the AI Assistant consume live application data. Evaluation Analytics reads validated historical reports, while System Health independently observes API liveness and storage readiness. Live question answering requires indexed evidence and valid generation-provider configuration.
 
 Observability spans the application and request lifecycle. Evaluation is a separate engineering workflow, not an additional LLM judge call on every user question.
 
@@ -504,6 +509,18 @@ Key reports are preserved in [data/evaluation/](data/evaluation/):
 
 Do not overwrite baseline reports when running new experiments. Document the corpus, configuration, model, evaluation method and execution context for new results.
 
+### Read-only evaluation report access
+
+Milestone 3.21.5 introduced a registered-report API ([app/analytics/](app/analytics/)) that loads, validates and normalizes selected historical evaluation artifacts into public response contracts.
+
+| Metric family | Registered reports |
+|---|---:|
+| Deterministic answer quality | 5 |
+| Chunk ranking | 3 |
+| Evidence retrieval | 1 |
+
+The catalog identifies dataset versions, source artifacts, sample counts, coverage and default report selection. Full-dataset and focused-subset reports are labeled separately. The dashboard does not rerun evaluations, expose arbitrary file paths or return raw generated answers and citations from answer-quality artifacts. Missing historical measurements are not represented as zero.
+
 ## Reliability and observability
 
 Milestone 3.20 added operational visibility and failure handling to the backend without coupling those responsibilities to a particular frontend.
@@ -528,7 +545,7 @@ This is request-level correlation and structured diagnostic logging, not a distr
 
 Per-request diagnostics cover the retrieval pipeline, expansion, selection, context assembly, citation construction, generation/provider call, citation validation, response construction and total elapsed time. Successful, abstaining and failed outcomes are distinguishable. Failure-stage data and insufficient-evidence reasons support diagnosis.
 
-These timings can be nested (for example, provider-call time belongs within generation time); they should not be summed indiscriminately. Logs are not yet persisted in a dedicated telemetry database or surfaced via a public analytics endpoint.
+These timings can be nested (for example, provider-call time belongs within generation time); they should not be summed indiscriminately. Logs are not yet persisted in a dedicated telemetry database or exposed through a live telemetry-query endpoint. The evaluation analytics API serves historical benchmark reports, not operational log streams.
 
 ### Token usage and cost estimation
 
@@ -546,6 +563,16 @@ Internal diagnostics include usage and cost fields when available. The public an
 - The application-scoped generation provider is initialized and cleaned up through the FastAPI lifespan.
 
 Readiness covers the two required storage dependencies. It does not validate OpenAI credentials, model access, corpus integrity or end-to-end answer generation.
+
+### System Health workspace
+
+Milestone 3.21.6 adds independent API liveness and dependency readiness observations, with individually reported PostgreSQL and Qdrant status. It includes manual refresh, opt-in 60-second polling paused while the tab is inactive, a 30-second request deadline and cancellation-aware observation handling.
+
+The frontend displays observed HTTP status, gateway request latency, UTC timestamps and correlation IDs. Valid HTTP 503 readiness responses are distinguished from malformed responses and transport failures; unverified dependency states remain unknown.
+
+Controlled tests used an isolated mock backend without interrupting the development databases. Delayed readiness, PostgreSQL degradation, malformed responses, timeout enforcement, manual request counts, automatic refresh cadence and recovery were validated. Local production gateway acceptance subsequently passed against the actual FastAPI backend.
+
+Health request latency is measured through the application gateway. It is not end-to-end RAG latency, dependency-specific timing, uptime history or infrastructure resource utilization.
 
 ## Performance engineering
 
@@ -572,7 +599,7 @@ These are local observations, not controlled cross-host performance guarantees. 
 
 ## API reference
 
-The public API currently exposes seven application operations across six route paths.
+The public API currently exposes nine application operations across eight route paths.
 
 | Method | Endpoint | Successful response | Purpose |
 |---|---|---:|---|
@@ -583,6 +610,8 @@ The public API currently exposes seven application operations across six route p
 | POST | `/documents` | 201 | Upload, process and index a document |
 | POST | `/documents/{document_id}/index` | 200 | Retry vector indexing |
 | POST | `/questions/ask` | 200 | Answer a question using indexed evidence |
+| GET | `/analytics/reports` | 200 | List registered evaluation reports |
+| GET | `/analytics/reports/{report_id}` | 200 | Retrieve a validated historical evaluation report |
 
 Interactive OpenAPI documentation: `http://127.0.0.1:8000/docs`; schema: `http://127.0.0.1:8000/openapi.json`; ReDoc: `http://127.0.0.1:8000/redoc`.
 
@@ -728,6 +757,15 @@ type Citation = {
 
 Citation section/page properties are nullable. The answer payload must be nonblank, and an answered response must contain citations. A no-evidence result is a valid response, not an HTTP error. Clarification, streaming and conversational history are not part of this contract.
 
+### Evaluation analytics
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/analytics/reports"
+Invoke-RestMethod "http://127.0.0.1:8000/analytics/reports/answer-quality-baseline"
+```
+
+The catalog exposes report summaries and a default report identifier. Report details use distinct public contracts for deterministic answer quality, chunk ranking and evidence retrieval. Unknown report IDs return HTTP 404. Reports are read-only historical evaluation snapshots.
+
 ### Health and readiness
 
 ```powershell
@@ -756,7 +794,7 @@ When either check fails, status becomes `not_ready`, the affected dependency is 
 | HTTP status | Example cause |
 |---|---|
 | 400 | Invalid document upload |
-| 404 | Unknown document ID for indexing retry |
+| 404 | Unknown document or report identifier |
 | 409 | Duplicate document content |
 | 413 | Upload exceeds the configured limit |
 | 422 | Request validation, document processing or indexing retry failure |
@@ -766,19 +804,19 @@ When either check fails, status becomes `not_ready`, the affected dependency is 
 
 FastAPI validation errors and application errors use different detail shapes. In particular, document processing failure includes a structured detail with the persisted document ID. Clients should handle both structured and string error details and preserve correlation IDs for diagnosis.
 
-**Current API gaps:** document list, document detail, delete/download, access-control enforcement, asynchronous processing progress and analytics-query endpoints are not currently exposed. These must be designed and implemented where needed rather than simulated by the frontend.
+**Current API gaps:** coordinated document deletion/download, access-control enforcement, asynchronous processing progress, persisted conversation history and live telemetry-query endpoints remain outside the implemented public API scope.
 
 ## Frontend workspace
 
-The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1 and 3.21.2 establish the application shell, milestone 3.21.3.2 introduces typed API integration, and milestone 3.21.3.3 connects the interactive Knowledge Sources workspace to the backend.
+The frontend is a separate Next.js application in [frontend/](frontend/). Milestones 3.21.1-3.21.3 establish the application shell, typed API integration and interactive Knowledge Sources workspace. Milestones 3.21.4-3.21.6 add the integrated AI Assistant, Evaluation Analytics and System Health workspaces.
 
 | Route | Intended capability | Current state |
 |---|---|---|
 | `/` | Workspace overview | Navigation and overview implemented |
 | `/documents` | Knowledge-source library and upload | Live listing, pagination, details, uploads and indexing recovery implemented |
-| `/assistant` | AI question answering and evidence inspection | Presentational foundation |
-| `/analytics` | Evaluation and operational metrics | Presentational foundation |
-| `/admin/health` | Service health and readiness | Presentational foundation |
+| `/assistant` | AI question answering and evidence inspection | Integrated scoped questions, grounded responses, abstention and citation inspection |
+| `/analytics` | Historical evaluation metrics | Nine registered reports; metric comparisons, case inspection and methodology |
+| `/admin/health` | Service health and readiness | Live independent health checks, refresh controls and diagnostics |
 | `/settings` | Appearance and application preferences | Presentational foundation; theme controlled through the shared header |
 
 The shell includes a responsive desktop/tablet/mobile layout, collapsible sidebar, mobile drawer with automatic navigation closure, route-aware header, sticky navigation controls, adaptive appearance and theme persistence. Reusable `PageHeader` and `PageContent` components maintain alignment. TanStack Query provides the server-state management foundation. The typed API integration layer communicates with FastAPI through explicit same-origin Next.js rewrites under `/api/kip/`.
@@ -786,7 +824,7 @@ The shell includes a responsive desktop/tablet/mobile layout, collapsible sideba
 The integration foundation includes:
 
 - Typed document listing, detail, upload and indexing-retry operations.
-- Runtime validation of document response contracts.
+- Runtime validation of document, question-answering, evaluation-report and health response contracts.
 - Structured HTTP, network and invalid-response errors.
 - Correlation ID propagation and validation-error extraction.
 - Request cancellation and multipart upload support.
@@ -809,7 +847,21 @@ Implemented document workflows include:
 
 Live acceptance testing used an isolated PostgreSQL database, Qdrant collection and upload directory with separate application ports. A deliberately unavailable vector-store connection produced a genuine indexing failure; restoring connectivity allowed the original document to be indexed without another upload. Repeated indexing preserved all six acceptance vector identifiers. Acceptance resources were removed after validation, while the development baseline of 14 documents, 69 chunks and 68 vector points was preserved.
 
-The December 19 shell validation remains the historical baseline. The December 22 Knowledge Sources validation passed 67 automated frontend tests, 13 production smoke checks, production browser smoke testing and a production build with 9/9 static pages generated. See [frontend/README.md](frontend/README.md) for the detailed frontend architecture, commands, route layout, acceptance results and Windows build troubleshooting.
+### AI Assistant
+
+The Assistant connects the question-answering API to an evidence-first interface supporting corpus-wide and document-scoped questions, grounded answer presentation, insufficient-evidence feedback and source citation inspection. Request feedback and validated response handling distinguish successful answers, abstention and failures. The public API does not expose persistent conversations, streaming generation or a clarification response status.
+
+### Evaluation Analytics
+
+The Analytics workspace displays selectable historical reports, source provenance, sample sizes, dataset versions, answer-quality indicators, category results, retrieval comparison charts and tables, and recorded operational measurements. Evaluation cases can be searched, filtered, paginated and inspected. Methodology, metric definitions and recorded configuration are available.
+
+Chunk-ranking and source-span evidence metrics are presented separately. Focused reports are distinguished from full-dataset benchmarks. Unavailable measurements, including token usage and API cost, are not fabricated.
+
+### System Health
+
+Live liveness and readiness observations expose validated service metadata, independent dependency statuses, gateway latency and correlation identifiers. Manual refresh, optional polling, deadlines and safe failure states support operational inspection.
+
+The December 19 shell validation remains the historical baseline. The December 22 Knowledge Sources validation passed 67 automated frontend tests, 13 production smoke checks, production browser smoke testing and a production build with 9/9 static pages generated. By December 26, the frontend regression suite had grown to 346 passing tests, with all six application routes and the production health gateway validated. See [frontend/README.md](frontend/README.md) for detailed frontend architecture, acceptance evidence, commands and Windows build troubleshooting.
 
 ## Repository structure
 
@@ -817,9 +869,10 @@ The December 19 shell validation remains the historical baseline. The December 2
 knowledge-intelligence-platform/
 ├── app/
 │   ├── api/
-│   │   ├── routes/          # documents, questions, health
+│   │   ├── routes/          # documents, questions, analytics, health
 │   │   ├── schemas/         # public request/response contracts
 │   │   └── dependencies.py
+│   ├── analytics/           # report registry, loader and normalization
 │   ├── core/                # configuration, logging, request context
 │   ├── database/            # models, sessions, dependencies
 │   ├── embeddings/          # embedding service
@@ -852,7 +905,7 @@ knowledge-intelligence-platform/
 ├── frontend/
 │   ├── src/
 │   │   ├── app/             # App Router, workspace group, root layout
-│   │   ├── components/      # application shell, document workspace and UI components
+│   │   ├── components/      # application shell, integrated workspaces and UI components
 │   │   ├── hooks/
 │   │   └── lib/
 │   ├── AGENTS.md
@@ -963,24 +1016,32 @@ Open the API documentation at `http://127.0.0.1:8000/docs`. Check `/health` and 
 
 ### 8. Start the frontend
 
-From a separate terminal at the repository root:
+From a separate PowerShell terminal at the repository root:
 
 ```powershell
 Set-Location .\frontend
 npm ci
-npm run dev
+
+node .\node_modules\next\dist\bin\next dev --hostname=127.0.0.1 --port=3000
 ```
 
-Open `http://localhost:3000`. The frontend shell can run without the backend at the current milestone. Starting both services does not yet imply live UI integration.
+Open `http://127.0.0.1:3000`.
 
-For a production build, stop the development server first and run:
+Keep FastAPI, PostgreSQL and Qdrant running for integrated workspace functionality. Live answer generation additionally requires configured provider credentials and indexed evidence.
+
+The frontend gateway defaults to `http://127.0.0.1:8000`. Set `KIP_API_BASE_URL` through a local environment override if a different backend origin is required.
+
+For a production build, stop the development server and run:
 
 ```powershell
 npm run build
-npm run start
+
+node .\node_modules\next\dist\bin\next start --hostname=127.0.0.1 --port=3001
 ```
 
-See [frontend/README.md](frontend/README.md) for more frontend-specific instructions.
+Open `http://127.0.0.1:3001`. The direct Next.js CLI commands avoid npm argument-forwarding problems observed in Windows PowerShell. Rebuild if the backend rewrite origin changes.
+
+See [frontend/README.md](frontend/README.md) for frontend-specific configuration and troubleshooting.
 
 ## Configuration
 
@@ -1064,7 +1125,7 @@ Inspect collection without executing the suite:
 python -m pytest --collect-only -q
 ```
 
-The latest confirmed backend full-suite baseline is 900 passing tests (99.74 seconds on December 20, 2026), with Ruff passing. This includes 34 document query tests covering pagination, deterministic ordering, persisted chunk counts, lifecycle states, response contracts, missing records, input validation and internal metadata protection.
+The latest confirmed backend full-suite baseline is 1,074 passing tests and one skipped test following the evaluation analytics API implementation on December 24, 2026, with Ruff passing. The earlier December 20 baseline recorded 900 passing tests in 99.74 seconds. This includes 34 document query tests covering pagination, deterministic ordering, persisted chunk counts, lifecycle states, response contracts, missing records, input validation and internal metadata protection.
 
 Regression testing used a uniquely named temporary Qdrant collection. The development collection retained its 68-point count before and after testing, and the temporary collection was removed afterward. An unchanged point count is an additional integrity check, not proof of complete vector-content equivalence.
 
@@ -1097,16 +1158,20 @@ The validated baseline includes:
 
 Browser validation covered active navigation, desktop collapse/expand, mobile drawer behavior, viewport adaptation, light/dark/system switching, refresh persistence and runtime/hydration behavior in a clean browser session. The final post-cleanup production build passed; subsequent formatting-only line-ending normalization passed Git diff validation.
 
-The 25 original acceptance checks establish the historical frontend shell baseline. Subsequent milestones added live document API integration and interactive Knowledge Sources validation.
+The 25 original acceptance checks establish the historical frontend shell baseline. Subsequent milestones added live document management, grounded question answering, historical evaluation analytics and independent health observations.
 
 | Current validation | Result |
 |---|---|
-| Frontend automated regression tests | 67/67 |
+| Frontend automated regression tests (Dec 26) | 346/346 |
+| Evaluation Analytics regression tests | 136/136 |
+| System Health regression tests | 44/44 |
+| Production analytics gateway | Catalog, 9 reports and unknown-report HTTP 404 |
+| Production health gateway | Both health endpoints, HTTP 200 |
 | Live typed API integration checks | 7/7 (milestone 3.21.3.2) |
 | Manual upload acceptance | 9/9 |
 | Indexing failure, recovery and idempotency | Passed |
 | Responsive document layouts and API error recovery | Verified |
-| Production HTTP and API smoke checks | 13/13 |
+| Knowledge Sources production HTTP and API smoke checks (Dec 22) | 13/13 |
 | Production browser smoke check | Passed |
 | Production compilation and static page generation | Passed (9/9) |
 
@@ -1127,9 +1192,9 @@ KIP is an MVP for controlled development. Before using confidential or regulated
 | Retrieval scalability | BM25 corpus is built at query time; large-corpus indexing and load testing are outstanding |
 | Context and conversation | Character-budget packing; no public clarification status, streaming or persisted chat history |
 | Model quality | Small synthetic corpus, lexical proxies and optional model-assisted judgments; broader independently adjudicated evaluation is needed |
-| Observability | Structured logs and per-request diagnostics exist; durable telemetry storage, dashboards, alerting and distributed tracing are not complete |
-| Provider and costs | Usage/cost estimates depend on provider metadata and verified pricing; no public analytics endpoint yet |
-| Client integration | Knowledge Sources is integrated with live APIs; interactive assistant, analytics, system health, settings and broader end-to-end validation remain future work |
+| Observability | Structured logs, diagnostics and live health monitoring exist; durable telemetry storage, historical operational dashboards, alerting and distributed tracing remain outstanding |
+| Provider and costs | Usage/cost estimates depend on provider metadata and verified pricing; public question-answering and current evaluation reports do not expose measured usage or costs |
+| Client integration | Documents, Assistant, Analytics and System Health are integrated; Settings and broader security and end-to-end validation remain future work |
 | Deployment | Local Docker services; pinned immutable images, TLS, secret management, rate limits, resource controls and recovery procedures remain to be finalized |
 
 Review log retention, redact sensitive data, and use approved credentials and isolated development databases. The frontend should not receive the server-side OpenAI API key. Before deploying to multi-organization environments, enforce document scope server-side; the current optional document filter is not an authorization mechanism.
@@ -1153,11 +1218,12 @@ The initial backend foundation, ingestion, embeddings, retrieval, evaluation, co
 | 3.21.3 | Knowledge-source management and typed API integration | Complete for current scope |
 | 3.21.3.1 | Document listing, detail APIs and backend validation | Complete - `dbbe409` |
 | 3.21.3.2 | Typed frontend API integration foundation | Complete - `b677e9b` |
-| 3.21.3.3 | Interactive Knowledge Sources interface | Complete |
-| 3.21.4 | AI assistant and citation inspection | Next |
-| 3.21.5 | Analytics and evaluation dashboard | Planned |
-| 3.21.6 | System health and administration | Planned |
-| 3.21.7 | Backend integration, security and end-to-end validation | Planned |
+| 3.21.3.3 | Interactive Knowledge Sources interface | Complete - `ca550bc` |
+| 3.21.4 | AI assistant and citation inspection | Complete - `35d3d41` |
+| 3.21.5 | Analytics API and evaluation dashboard | Complete - `d25fb8a`, `9f22759` |
+| 3.21.6 | System health and observability | Complete - `3e0698a` |
+| 3.21.7 | Settings workspace | Next |
+| Subsequent work | Security, deployment hardening and broader end-to-end validation | Planned |
 
 The original Streamlit proposal was superseded by the selected Next.js/React architecture. Closing the backend engineering phase means the agreed core RAG and reliability scope is complete; it does not mean no backend changes will be needed for the frontend or production security.
 
@@ -1186,14 +1252,20 @@ The original Streamlit proposal was superseded by the selected Next.js/React arc
 | `de89f73` | Dec 19 | Frontend foundation and application shell |
 | `dbbe409` | Dec 20 | Document listing, detail APIs and backend validation |
 | `b677e9b` | Dec 21 | Typed frontend API integration |
+| `ca550bc` | Dec 22 | Interactive Knowledge Sources workspace |
+| `8c942d3` | Dec 22 | Typed question-answering API integration |
+| `35d3d41` | Dec 23 | Evidence-first AI Assistant |
+| `d25fb8a` | Dec 24 | Read-only evaluation analytics API |
+| `9f22759` | Dec 25 | Evaluation Analytics workspace |
+| `3e0698a` | Dec 26 | System Health and Observability workspace |
 
 All dates in this table are in 2026.
 
-### Next implementation: AI assistant and citation inspection
+### Next implementation: Settings workspace
 
-Milestone 3.21.3 completed the document listing and detail contracts, typed API integration and interactive Knowledge Sources workspace. The next implementation, milestone 3.21.4, will connect the AI assistant to the existing question-answering API and expose grounded answers, source citations, insufficient-evidence feedback and request states.
+Milestone 3.21.7 will complete the planned core frontend workspaces through application preferences, non-sensitive configuration visibility and appropriate environment information. Protected backend configuration and provider credentials will remain server-side.
 
-Subsequent milestones will connect evaluation and operational analytics, system readiness, settings and end-to-end security and reliability checks. They will rely on actual backend contracts rather than fabricated data or unsupported features.
+Broader integration validation, security, deployment, scalability and operational readiness remain subsequent engineering work. Completion of the current MVP milestones does not imply that these requirements have been satisfied.
 
 ## Development workflow
 

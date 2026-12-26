@@ -4,29 +4,41 @@ The frontend application for the Knowledge Intelligence Platform (KIP), an evide
 
 The application provides a responsive workspace for knowledge-source management, AI-assisted question answering, evaluation analytics, and system administration.
 
+> **Current status - December 26, 2026:** Documents, AI Assistant, Evaluation Analytics and System Health are connected to validated backend contracts. The frontend has passed 346 automated tests, ESLint, TypeScript, responsive browser acceptance and a local production build. Settings is the next implementation milestone.
+
 ## Architecture
 
-The frontend is a standalone Next.js application within the KIP repository. Its typed API integration layer communicates with the existing FastAPI backend through explicit same-origin Next.js rewrites.
+The frontend is a standalone Next.js application within the KIP repository. Its typed API integration layer communicates with FastAPI through explicit same-origin Next.js rewrites.
 
 ```mermaid
 flowchart TD
-    UI["Next.js Workspace"]
-    QUERY["TanStack Query Hooks"]
-    API["Typed API Client and Runtime Decoders"]
-    GATEWAY["Next.js Gateway: /api/kip/*"]
-    BACKEND["FastAPI Backend"]
-    PG["PostgreSQL"]
-    QDRANT["Qdrant"]
+    DOC["Knowledge Sources"]
+    CHAT["AI Assistant"]
+    EVAL["Evaluation Analytics"]
+    HEALTH["System Health"]
+    QUERY["Server-state and request management"]
+    API["Typed API client and runtime decoders"]
+    GATEWAY["Next.js gateway: /api/kip/*"]
+    BACKEND["FastAPI backend"]
+    PG[("PostgreSQL")]
+    QDRANT[("Qdrant")]
+    LLM["Generation provider"]
+    REPORTS[("Historical evaluation artifacts")]
 
-    UI -->|Knowledge Sources| QUERY
+    DOC --> QUERY
+    CHAT --> QUERY
+    EVAL --> QUERY
+    HEALTH --> QUERY
     QUERY --> API
     API --> GATEWAY
     GATEWAY --> BACKEND
     BACKEND --> PG
     BACKEND --> QDRANT
+    BACKEND --> LLM
+    BACKEND --> REPORTS
 ```
 
-Business logic, document processing, retrieval, generation, citation validation, and persistence remain the responsibility of the backend.
+Business logic, document processing, retrieval, generation, citation validation, report validation and persistence remain backend responsibilities. The frontend handles interaction, runtime response decoding, server-state management and presentation.
 
 ## Technology Stack
 
@@ -61,6 +73,9 @@ The typed frontend integration foundation includes:
 
 - Same-origin API gateway through explicit Next.js rewrites.
 - Typed document list, detail, upload and indexing-retry operations.
+- Typed question-answering requests and grounded response contracts.
+- Validated evaluation report catalogs and distinct metric-family detail contracts.
+- Independent liveness and readiness observations with HTTP metadata.
 - Runtime response validation and public-field selection.
 - Structured API errors and correlation ID propagation.
 - HTTP validation-error extraction without exposing raw inputs.
@@ -84,7 +99,45 @@ Implemented document features:
 - Automatic query invalidation following uploads and indexing operations.
 - Loading skeletons, empty-library feedback and recoverable API error states.
 
-The assistant, analytics, system health and settings pages remain presentational foundations for subsequent feature integration.
+### AI Assistant
+
+- Live integration with the public question-answering API.
+- Corpus-wide and document-scoped questions.
+- Grounded answer presentation and evidence citation inspection.
+- Explicit insufficient-evidence responses.
+- Validated response contracts, request feedback and safe API errors.
+
+Persistent conversation history, generation streaming and a public clarification response status are not implemented.
+
+### Evaluation Analytics
+
+- Nine registered historical reports: five answer-quality, three chunk-ranking and one evidence-retrieval report.
+- Report selection, refresh, dataset metadata and source provenance.
+- Answer-quality indicators, category results and operational measurements.
+- Ranking performance comparisons, chunking-invariant evidence comparisons and retrieval latency tables.
+- Evaluation case searching, filtering, pagination and diagnostic inspection.
+- Expandable methodology, metric definitions and recorded configuration.
+- Explicit full-dataset and focused-subset coverage labels.
+- Distinction between measured zero values and unavailable measurements.
+
+The dashboard displays historical evaluation artifacts, not live usage telemetry. Deterministic quality metrics do not establish semantic correctness or faithfulness.
+
+### System Health and Observability
+
+- Independent API liveness and dependency readiness checks.
+- Separately reported PostgreSQL and Qdrant status.
+- Manual refresh and optional 60-second polling while the tab is active.
+- A bounded 30-second request deadline and cancellation-aware observation handling.
+- Validated degraded readiness responses, including HTTP 503.
+- Unknown statuses for unverified or malformed observations.
+- HTTP status, gateway request latency, UTC timestamps, and correlation IDs.
+- Safe failure notifications and recovery without reloading the application.
+
+The workspace does not measure OpenAI availability, infrastructure resource utilization, distributed traces or historical uptime.
+
+### Settings
+
+The Settings route remains a presentational foundation. Appearance preferences are currently available through the shared application header. Expanded settings are the next milestone.
 
 ## Application Routes
 
@@ -93,9 +146,9 @@ The assistant, analytics, system health and settings pages remain presentational
 | `/` | Workspace overview |
 | `/documents` | Live knowledge-source library, details, uploads and indexing recovery |
 | `/assistant` | Evidence-first AI assistant |
-| `/analytics` | Evaluation and operational analytics |
+| `/analytics` | Historical answer-quality, chunk-ranking and evidence evaluation |
 | `/admin/health` | System health and readiness |
-| `/settings` | Application settings |
+| `/settings` | Settings foundation; expanded preferences planned |
 
 ## Project Structure
 
@@ -114,6 +167,10 @@ frontend/
 │   │   ├── globals.css
 │   │   └── layout.tsx
 │   ├── components/
+│   │   ├── analytics/
+│   │   ├── assistant/
+│   │   ├── health/
+│   │   │   └── system-health-workspace.tsx
 │   │   ├── documents/
 │   │   │   ├── document-detail-sheet.tsx
 │   │   │   ├── document-list.tsx
@@ -130,15 +187,22 @@ frontend/
 │   │   └── theme-switcher.tsx
 │   ├── hooks/
 │   │   ├── use-documents.ts
+│   │   ├── use-system-health.ts
 │   │   └── use-mobile.ts
 │   └── lib/
 │       ├── api/
-│       │   ├── contracts/
-│       │   │   └── documents.ts
-│       │   ├── decoders/
-│       │   │   └── documents.ts
+│       │   ├── contracts/     # Document, question, analytics and health contracts
+│       │   ├── decoders/      # Runtime public response validation
 │       │   ├── client.ts
-│       │   └── documents.ts
+│       │   ├── documents.ts
+│       │   ├── analytics.ts
+│       │   ├── health.ts
+│       │   └── ...            # Question-answering integration
+│       ├── analytics/
+│       ├── assistant/
+│       ├── health/
+│       │   ├── health-observation.ts
+│       │   └── health-presentation.ts
 │       ├── documents/
 │       │   ├── formatting.ts
 │       │   ├── indexing-action.ts
@@ -153,7 +217,11 @@ frontend/
 │   ├── document-indexing-action.test.mjs
 │   ├── document-queries.test.mjs
 │   ├── document-upload-validation.test.mjs
-│   └── documents-api.test.mjs
+│   ├── documents-api.test.mjs
+│   ├── health-api.test.mjs
+│   ├── health-observation.test.mjs
+│   ├── health-presentation.test.mjs
+│   └── ...                   # Assistant and analytics regression tests
 ├── AGENTS.md
 ├── components.json
 ├── eslint.config.mjs
@@ -209,6 +277,9 @@ Restart the development server after configuration changes. Rebuild the producti
 | `/api/kip/documents` | `/documents` | GET, POST |
 | `/api/kip/documents/{documentId}` | `/documents/{document_id}` | GET |
 | `/api/kip/documents/{documentId}/index` | `/documents/{document_id}/index` | POST |
+| `/api/kip/questions/ask` | `/questions/ask` | POST |
+| `/api/kip/analytics/reports` | `/analytics/reports` | GET |
+| `/api/kip/analytics/reports/{reportId}` | `/analytics/reports/{report_id}` | GET |
 | `/api/kip/health` | `/health` | GET |
 | `/api/kip/health/ready` | `/health/ready` | GET |
 
@@ -219,6 +290,8 @@ The same-origin gateway avoids requiring direct cross-origin browser requests. I
 Document list and detail queries use normalized query keys, a 30-second stale time and selective transient-error retries. Pagination retains previous page data during transitions.
 
 Upload and indexing-retry mutations do not retry automatically. They invalidate affected list and detail queries after settlement so the frontend can recover authoritative backend state.
+
+Evaluation report data is decoded against its metric family before presentation. Health checks use independent TanStack Query observations. Automatic retries are disabled, refresh is guarded against overlapping manual submissions, and polling is opt-in. Valid degraded readiness responses are decoded as observations; ordinary API error handling remains unchanged for other requests.
 
 ## Development
 
@@ -233,7 +306,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 In a separate terminal, from the frontend directory:
 
 ```powershell
-npm run dev -- --hostname 127.0.0.1 --port 3000
+node .\node_modules\next\dist\bin\next dev --hostname=127.0.0.1 --port=3000
 ```
 
 Open http://127.0.0.1:3000 in a browser.
@@ -244,6 +317,7 @@ Verify backend readiness and gateway connectivity:
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/health/ready"
 Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/kip/health/ready"
 Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/kip/documents?limit=5&offset=0"
+Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/kip/analytics/reports"
 ```
 
 Both application servers must remain running for live integration checks.
@@ -268,9 +342,13 @@ Run frontend automated tests:
 npm test
 ```
 
-The test suite uses the Node.js test runner and native TypeScript execution. It validates API transport, runtime document decoders, document operations, query behavior and mutation invalidation using controlled fetch responses, together with document formatting, upload validation and indexing-action eligibility.
+The test suite uses the Node.js test runner and native TypeScript execution. Coverage includes API transport, runtime response decoding, error classification, document handling, question-answering contracts, evaluation analytics, health observation deadlines and cancellation, and presentation logic.
+
+The latest full regression run passed 346 tests with zero failures or skipped tests.
 
 ## Production Build
+
+Stop the development server before building.
 
 ```powershell
 npm run build
@@ -281,12 +359,14 @@ The production configuration uses Turbopack with Cache Components and Partial Pr
 Start the compiled application:
 
 ```powershell
-npm run start -- --hostname 127.0.0.1 --port 3000
+node .\node_modules\next\dist\bin\next start --hostname=127.0.0.1 --port=3001
 ```
 
-Open http://127.0.0.1:3000.
+Open `http://127.0.0.1:3001`.
 
-Stop the development server before starting the production server on the same port.
+Direct Next.js CLI invocation avoids npm argument-forwarding problems observed in Windows PowerShell. The backend origin must be correctly configured during the build. Rebuild when changing the rewrite destination, and keep the real backend available for live acceptance checks.
+
+A local production build does not replace hosted deployment, authentication, security review or load testing.
 
 ## Windows Path Casing
 
@@ -397,6 +477,56 @@ The three acceptance documents, six chunks and six vector points were isolated f
 
 Pending indexing eligibility is covered by automated tests, while live recovery exercised failed indexing. These checks are development-stage acceptance evidence, not security or accessibility certification, automated browser end-to-end coverage or production load-testing readiness.
 
+### AI Assistant workspace baseline
+
+Completed through commits `8c942d3` and `35d3d41` on December 22-23, 2026. The typed question-answering integration and evidence-first Assistant workspace were validated through a full frontend regression run of 166 passing tests.
+
+### Evaluation Analytics workspace baseline
+
+Completed through backend commit `d25fb8a` and frontend commit `9f22759` on December 24-25, 2026.
+
+| Validation | Result |
+|---|---|
+| Analytics frontend regression tests | 136/136 |
+| Full frontend regression suite | 302/302 |
+| Registered answer-quality reports | 5 |
+| Registered chunk-ranking reports | 3 |
+| Registered evidence-retrieval reports | 1 |
+| Production application routes | 6/6 |
+| Production analytics HTTP requests | 11 |
+| Unknown report handling | HTTP 404 verified |
+| Correlation ID propagation | Verified |
+| Responsive browser presentation | Verified |
+
+The production gateway checks validated the report catalog, all nine report details and an unknown-report response.
+
+### System Health workspace baseline
+
+Completed through commit `3e0698a` on December 26, 2026.
+
+| Validation | Result |
+|---|---|
+| Health API regression tests | 18/18 |
+| Health observation regression tests | 18/18 |
+| Health presentation regression tests | 8/8 |
+| Total health regression tests | 44/44 |
+| Full frontend regression suite | 346/346 |
+| ESLint and TypeScript | Passed |
+| Production build | Passed |
+| Static page generation | 9/9 |
+| Production application routes | 6/6 |
+| Live liveness and readiness | HTTP 200 |
+| Controlled degradation and malformed response handling | Passed |
+| Timeout and healthy-state recovery | Passed |
+| Manual refresh request counts | One request per endpoint |
+| Automatic refresh cadence | Observed at 60 seconds |
+
+The controlled health acceptance environment used a temporary mock backend. The production gateway checks subsequently targeted the actual local FastAPI backend and its PostgreSQL and Qdrant dependencies.
+
+One production-build acceptance run recorded liveness at 179.72 ms and readiness at 323.09 ms. These are individual local gateway measurements, not service-level performance guarantees.
+
+These validation records do not establish production security, load-testing readiness or comprehensive automated browser coverage.
+
 ## Engineering Principles
 
 - Preserve the existing backend architecture.
@@ -420,10 +550,11 @@ Consult `AGENTS.md` and the installed Next.js documentation before introducing f
 | 3.21.3.1 | Document listing and detail APIs (complete) |
 | 3.21.3.2 | Typed frontend API integration (complete) |
 | 3.21.3.3 | Interactive Knowledge Sources interface (complete) |
-| 3.21.4 | AI assistant and citation inspection (next) |
-| 3.21.5 | Analytics and evaluation dashboard |
-| 3.21.6 | System health and administration |
-| 3.21.7 | Backend integration, security, and end-to-end validation |
+| 3.21.4 | AI assistant and citation inspection (complete) |
+| 3.21.5 | Evaluation analytics API and dashboard (complete) |
+| 3.21.6 | System health and observability (complete) |
+| 3.21.7 | Settings workspace (next) |
+| Subsequent work | Security, deployment hardening and broader end-to-end validation |
 
 ---
 
