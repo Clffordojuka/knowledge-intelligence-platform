@@ -38,6 +38,19 @@ export type ApiRequestOptions<T> = RequestInit & {
   decode: (payload: unknown) => T;
 };
 
+export interface ApiResponseMetadata {
+  status: number;
+  correlationId: string | undefined;
+}
+
+export type ApiResponseRequestOptions<T> = RequestInit & {
+  decode: (
+    payload: unknown,
+    metadata: ApiResponseMetadata,
+  ) => T;
+  acceptedStatuses?: readonly number[];
+};
+
 function isRecord(
   value: unknown,
 ): value is Record<string, unknown> {
@@ -155,6 +168,28 @@ export async function requestJson<T>(
 ): Promise<T> {
   const { decode, ...requestInit } = options;
 
+  return requestJsonWithMetadata(path, {
+    ...requestInit,
+    decode: (payload) => decode(payload),
+  });
+}
+
+/**
+ * Execute a validated gateway request with HTTP response metadata.
+ *
+ * Additional accepted statuses are opt-in and still require
+ * successful response decoding.
+ */
+export async function requestJsonWithMetadata<T>(
+  path: `/${string}`,
+  options: ApiResponseRequestOptions<T>,
+): Promise<T> {
+  const {
+    decode,
+    acceptedStatuses = [],
+    ...requestInit
+  } = options;
+
   const headers = new Headers(requestInit.headers);
 
   if (!headers.has("Accept")) {
@@ -193,6 +228,9 @@ export async function requestJson<T>(
     contentType.includes("application/json") ||
     contentType.includes("+json");
 
+  const acceptedResponse =
+    response.ok || acceptedStatuses.includes(response.status);
+
   let payload: unknown;
 
   if (isJson) {
@@ -203,7 +241,7 @@ export async function requestJson<T>(
         throw error;
       }
 
-      if (response.ok) {
+      if (acceptedResponse) {
         throw new ApiError(
           "The server returned malformed JSON.",
           {
@@ -216,7 +254,7 @@ export async function requestJson<T>(
     }
   }
 
-  if (!response.ok) {
+  if (!acceptedResponse) {
     throw new ApiError(
       getHttpErrorMessage(response.status, payload),
       {
@@ -243,7 +281,10 @@ export async function requestJson<T>(
   }
 
   try {
-    return decode(payload);
+    return decode(payload, {
+      status: response.status,
+      correlationId,
+    });
   } catch (error) {
     if (isAbortError(error, requestInit.signal)) {
       throw error;
