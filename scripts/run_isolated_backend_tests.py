@@ -1,7 +1,8 @@
 """Run KIP backend acceptance against disposable local Docker services.
 
 Run from the repository root using the project's activated virtual environment.
-The default mode performs preflight only. --regression additionally runs pytest.
+The default mode performs preflight only. --regression runs the regular
+pytest suite; --system runs the opt-in document-to-answer suite.
 Stop the development containers before running. The runner never modifies them.
 """
 
@@ -281,6 +282,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preflight", action="store_true")
     mode.add_argument("--regression", action="store_true")
+    mode.add_argument("--system", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
     for relative in ("alembic.ini", "app/main.py", "tests/integration"):
@@ -327,6 +329,8 @@ def main():
 
             # The parent process / shell environment and .env are not changed.
             env = os.environ.copy()
+            env["KIP_QDRANT_TIMEOUT_SECONDS"] = "30"
+            env.pop("KIP_SYSTEM_TEST_RUN_ID", None)
             env.update({
                 "KIP_ENVIRONMENT": "test",
                 "KIP_POSTGRES_HOST": "127.0.0.1",
@@ -350,8 +354,23 @@ def main():
 
             if args.regression:
                 print("=== FULL BACKEND REGRESSION ===", flush=True)
-                child(root, env, ["-m", "pytest"], "Backend regression suite")
+                child(
+                    root,
+                    env,
+                    ["-m", "pytest", "--ignore=tests/system"],
+                    "Backend regression suite",
+                )
                 print("PASS: Backend regression", flush=True)
+            elif args.system:
+                print("=== OPT-IN BACKEND SYSTEM TESTS ===", flush=True)
+                env["KIP_SYSTEM_TEST_RUN_ID"] = run_id
+                child(
+                    root,
+                    env,
+                    ["-m", "pytest", "tests/system", "-v"],
+                    "Backend system integration suite",
+                )
+                print("PASS: Backend system integration", flush=True)
             else:
                 print("PASS: Isolated preflight; no regression tests run.", flush=True)
     except KeyboardInterrupt:

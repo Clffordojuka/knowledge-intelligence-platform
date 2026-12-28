@@ -5,7 +5,11 @@ from pydantic import ValidationError
 from app.core.config import Settings
 
 
-def test_health_check_timeout_settings_have_expected_defaults():
+def test_health_check_timeout_settings_have_expected_defaults(monkeypatch):
+    monkeypatch.delenv("KIP_POSTGRES_CONNECT_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("KIP_POSTGRES_HEALTH_CHECK_TIMEOUT_MS", raising=False)
+    monkeypatch.delenv("KIP_QDRANT_TIMEOUT_SECONDS", raising=False)
+
     config = Settings(_env_file=None)
 
     assert config.postgres_connect_timeout_seconds == 5
