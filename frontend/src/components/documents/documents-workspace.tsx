@@ -16,9 +16,8 @@ import { PageContent } from "@/components/page-content";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { useDocumentList } from "@/hooks/use-documents";
+import { useWorkspacePreferences } from "@/hooks/use-workspace-preferences";
 import { ApiError } from "@/lib/api/client";
-
-const PAGE_SIZE = 10;
 
 function DocumentListLoading() {
   return (
@@ -49,7 +48,37 @@ function DocumentListLoading() {
 }
 
 export function DocumentsWorkspace() {
-  const [offset, setOffset] = useState(0);
+  const { preferences, persistence } =
+    useWorkspacePreferences();
+
+  const pageSize = preferences.documentPageSize;
+  const preferencesReady = persistence !== "pending";
+
+  const [pagination, setPagination] = useState({
+    pageSize,
+    offset: 0,
+  });
+
+  // Reset pagination when the preference changes without
+  // remounting the workspace or closing active dialogs.
+  if (pagination.pageSize !== pageSize) {
+    setPagination({
+      pageSize,
+      offset: 0,
+    });
+  }
+
+  const offset =
+    pagination.pageSize === pageSize
+      ? pagination.offset
+      : 0;
+
+  function setOffset(nextOffset: number) {
+    setPagination((current) => ({
+      ...current,
+      offset: nextOffset,
+    }));
+  }
 
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -62,12 +91,17 @@ export function DocumentsWorkspace() {
   const documentTriggerRef =
     useRef<HTMLButtonElement | null>(null);
 
-  const documentsQuery = useDocumentList({
-    limit: PAGE_SIZE,
-    offset,
-  });
+  const documentsQuery = useDocumentList(
+    {
+      limit: pageSize,
+      offset,
+    },
+    preferencesReady,
+  );
 
-  const page = documentsQuery.data;
+  const page = preferencesReady
+    ? documentsQuery.data
+    : undefined;
 
   const correlationId =
     documentsQuery.error instanceof ApiError
@@ -75,7 +109,9 @@ export function DocumentsWorkspace() {
       : undefined;
 
   const isTransitioning =
-    documentsQuery.isFetching || documentsQuery.isPlaceholderData;
+    !preferencesReady ||
+    documentsQuery.isFetching ||
+    documentsQuery.isPlaceholderData;
 
   return (
     <>
@@ -87,7 +123,7 @@ export function DocumentsWorkspace() {
             <Button
               type="button"
               variant="outline"
-              disabled={documentsQuery.isFetching}
+              disabled={!preferencesReady || documentsQuery.isFetching}
               onClick={() => void documentsQuery.refetch()}
             >
               <RefreshCw
@@ -117,7 +153,7 @@ export function DocumentsWorkspace() {
       <PageContent className="min-w-0 flex-1">
         <section
           aria-labelledby="document-library-heading"
-          aria-busy={documentsQuery.isFetching}
+          aria-busy={!preferencesReady || documentsQuery.isFetching}
           className="min-w-0 rounded-xl border bg-card text-card-foreground shadow-sm"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
@@ -136,9 +172,9 @@ export function DocumentsWorkspace() {
               </p>
             </div>
 
-            {documentsQuery.isPlaceholderData ? (
+            {preferencesReady && documentsQuery.isPlaceholderData ? (
               <p role="status" className="text-xs text-muted-foreground">
-                Loading page {Math.floor(offset / PAGE_SIZE) + 1}...
+                Loading page {Math.floor(offset / pageSize) + 1}...
               </p>
             ) : documentsQuery.isFetching && page ? (
               <p role="status" className="text-xs text-muted-foreground">
@@ -147,7 +183,7 @@ export function DocumentsWorkspace() {
             ) : null}
           </div>
 
-          {documentsQuery.isError && (
+          {preferencesReady && documentsQuery.isError && (
             <div
               role="alert"
               className="flex flex-col gap-3 border-t border-destructive/20 bg-destructive/5 p-4 sm:p-5"
@@ -187,7 +223,7 @@ export function DocumentsWorkspace() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={documentsQuery.isFetching}
+                  disabled={!preferencesReady || documentsQuery.isFetching}
                   onClick={() => void documentsQuery.refetch()}
                 >
                   Try again
@@ -206,7 +242,7 @@ export function DocumentsWorkspace() {
             </div>
           )}
 
-          {documentsQuery.isPending && !page && (
+          {(!preferencesReady || (documentsQuery.isPending && !page)) && (
             <DocumentListLoading />
           )}
 

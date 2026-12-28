@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+
+import { useWorkspacePreferences } from "@/hooks/use-workspace-preferences";
 
 import {
   getLiveness,
@@ -17,7 +19,12 @@ import {
 } from "@/lib/health/health-observation";
 
 export function useSystemHealth() {
-  const [autoRefresh, setAutoRefresh] = useState(false);
+  const {
+    preferences,
+    setHealthAutoRefresh: setAutoRefresh,
+  } = useWorkspacePreferences();
+
+  const autoRefresh = preferences.healthAutoRefresh;
 
   const manualRefreshActive = useRef(false);
 

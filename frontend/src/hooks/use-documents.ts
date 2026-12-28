@@ -22,10 +22,12 @@ import {
  */
 export function useDocumentList(
   params: DocumentListParams = {},
+  enabled = true,
 ) {
-  return useQuery(
-    documentListQueryOptions(params),
-  );
+  return useQuery({
+    ...documentListQueryOptions(params),
+    enabled,
+  });
 }
 
 /**
