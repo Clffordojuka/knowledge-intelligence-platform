@@ -1,0 +1,380 @@
+"""Run KIP backend acceptance against disposable local Docker services.
+
+Run from the repository root using the project's activated virtual environment.
+The default mode performs preflight only. --regression additionally runs pytest.
+Stop the development containers before running. The runner never modifies them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+from uuid import uuid4
+
+LABEL = "io.kip.test-run"
+POSTGRES_SOURCE = "kip-postgres"
+QDRANT_SOURCE = "kip-qdrant"
+
+# Run this in a fresh Python process, before importing database/session or
+# cached vector clients. Never print the application's configured secrets.
+CONFIG_CHECK = """
+import os
+from pathlib import Path
+
+from app.core.config import settings
+
+checks = {
+    "PostgreSQL host": settings.postgres_host == "127.0.0.1",
+    "PostgreSQL port": settings.postgres_port == int(os.environ["KIP_POSTGRES_PORT"]),
+    "Test environment": settings.environment == "test",
+    "Isolated database": settings.postgres_db == os.environ["KIP_POSTGRES_DB"],
+    "Test database owner": settings.postgres_user == os.environ["KIP_POSTGRES_USER"],
+    "Isolated Qdrant origin": (
+        str(settings.qdrant_url).rstrip("/") == os.environ["KIP_QDRANT_URL"]
+    ),
+    "Isolated vector collection": (
+        settings.qdrant_collection_name == os.environ["KIP_QDRANT_COLLECTION_NAME"]
+    ),
+    "Temporary upload storage": (
+        Path(settings.upload_storage_dir).resolve()
+        == Path(os.environ["KIP_UPLOAD_STORAGE_DIR"]).resolve()
+    ),
+    "No configured OpenAI key": settings.openai_api_key is None,
+}
+
+for label, passed in checks.items():
+    if not passed:
+        raise SystemExit(f"Isolation guard failed: {label}")
+    print(f"PASS: {label}")
+
+if not settings.postgres_db.startswith("kip_test_"):
+    raise SystemExit("Unexpected test database name.")
+if not settings.qdrant_collection_name.startswith("kip_test_"):
+    raise SystemExit("Unexpected test collection name.")
+"""
+
+SERVICE_CHECK = CONFIG_CHECK + """
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text
+
+from app.database.models import Chunk, Document
+from app.database.session import engine
+from app.main import app
+from app.vector_store.client import get_qdrant_client
+from app.vector_store.service import ensure_collection
+
+qdrant = get_qdrant_client()
+try:
+    with engine.connect() as connection:
+        actual = connection.execute(text("SELECT current_database()")).scalar_one()
+        if actual != settings.postgres_db:
+            raise SystemExit("Connected to an unexpected PostgreSQL database.")
+        for model in (Document, Chunk):
+            count = connection.execute(
+                select(func.count()).select_from(model)
+            ).scalar_one()
+            if count != 0:
+                raise SystemExit("Test relational storage was not empty.")
+    print("PASS: Dedicated PostgreSQL database and migrated empty tables")
+
+    if qdrant.get_collections().collections:
+        raise SystemExit("Disposable Qdrant instance was not empty.")
+    ensure_collection(qdrant)
+    count = qdrant.count(
+        collection_name=settings.qdrant_collection_name,
+        exact=True,
+    ).count
+    if count != 0:
+        raise SystemExit("The isolated vector collection was not empty.")
+    print("PASS: Dedicated Qdrant collection initialized with zero points")
+
+    with TestClient(app) as client:
+        live = client.get("/health")
+        ready = client.get("/health/ready")
+        if live.status_code != 200 or live.json().get("status") != "ok":
+            raise SystemExit("Application liveness preflight failed.")
+        if ready.status_code != 200:
+            raise SystemExit("Application readiness preflight failed.")
+        body = ready.json()
+        if body.get("status") != "ready":
+            raise SystemExit("Unexpected readiness status.")
+        if body.get("dependencies") != {
+            "postgres": "healthy",
+            "qdrant": "healthy",
+        }:
+            raise SystemExit("Unexpected readiness dependency statuses.")
+    print("PASS: Actual FastAPI liveness and readiness")
+finally:
+    qdrant.close()
+    get_qdrant_client.cache_clear()
+    engine.dispose()
+"""
+
+
+def run_checked(args, *, label, cwd=None, env=None, capture=False, timeout=None):
+    """Never include command arguments (which can contain test secrets) in errors."""
+    result = subprocess.run(
+        args,
+        cwd=cwd,
+        env=env,
+        text=True,
+        capture_output=capture,
+        timeout=timeout,
+        check=False,
+    )
+    if result.returncode:
+        if capture and result.stderr:
+            print(result.stderr.strip(), file=sys.stderr)
+        raise RuntimeError(f"{label} failed (exit {result.returncode}).")
+    return result.stdout.strip() if capture else None
+
+
+def verify_development_stopped():
+    """Do not provision tests while known development services are accessible."""
+    for name in (POSTGRES_SOURCE, QDRANT_SOURCE):
+        running = run_checked(
+            ["docker", "inspect", "--format", "{{.State.Running}}", name],
+            label=f"Check development container {name}",
+            capture=True,
+            timeout=15,
+        )
+        if running != "false":
+            raise RuntimeError(
+                f"{name} is still running. Stop development services first."
+            )
+    for port in (5432, 6333):
+        try:
+            connection = socket.create_connection(("127.0.0.1", port), timeout=1)
+        except OSError:
+            continue
+        with connection:
+            raise RuntimeError(f"Development port {port} is still accessible.")
+    print("PASS: Known development services stopped; default ports closed",
+          flush=True)
+
+
+def image_id(container):
+    value = run_checked(
+        ["docker", "inspect", "--format", "{{.Image}}", container],
+        label=f"Inspect local image for {container}",
+        capture=True,
+        timeout=15,
+    )
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        raise RuntimeError(f"Unexpected image ID for {container}.")
+    return value
+
+
+def launch(name, image, container_port, run_id, *, variables=None):
+    command = [
+        "docker", "run", "--detach", "--pull=never",
+        "--name", name, "--label", f"{LABEL}={run_id}",
+        "--publish", f"127.0.0.1::{container_port}",
+    ]
+    for key, value in (variables or {}).items():
+        command.extend(("--env", f"{key}={value}"))
+    command.append(image)
+    run_checked(command, label=f"Start {name}", capture=True, timeout=60)
+    binding = run_checked(
+        ["docker", "port", name, f"{container_port}/tcp"],
+        label=f"Inspect {name} port",
+        capture=True,
+        timeout=15,
+    )
+    match = re.fullmatch(r"127\.0\.0\.1:(\d+)", binding)
+    if not match:
+        raise RuntimeError(f"Refusing unexpected published address for {name}.")
+    return int(match.group(1))
+
+
+def wait_until_ready(postgres, user, database, qdrant_url):
+    deadline = time.monotonic() + 90
+    opener = build_opener(ProxyHandler({}))
+    while time.monotonic() < deadline:
+        probe = subprocess.run(
+            [
+                "docker", "exec", postgres, "pg_isready",
+                "-h", "127.0.0.1", "-U", user, "-d", database,
+            ],
+            capture_output=True,
+            timeout=8,
+            check=False,
+        )
+        try:
+            with opener.open(f"{qdrant_url}/collections", timeout=3) as response:
+                qdrant_ready = (
+                    response.status == 200
+                    and "collections" in json.load(response).get("result", {})
+                )
+        except (OSError, ValueError):
+            qdrant_ready = False
+        if probe.returncode == 0 and qdrant_ready:
+            return
+        time.sleep(1)
+    raise RuntimeError("Disposable PostgreSQL or Qdrant did not become ready.")
+
+
+def cleanup(names, run_id):
+    """Only remove containers bearing this exact run's ownership label."""
+    errors = []
+    for name in reversed(names):
+        try:
+            result = subprocess.run(
+                [
+                    "docker", "inspect", "--format",
+                    '{{ index .Config.Labels "' + LABEL + '" }}', name,
+                ],
+                text=True,
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            if result.returncode:
+                if "no such" in result.stderr.lower():
+                    continue
+                raise RuntimeError(f"Could not inspect {name} for safe cleanup.")
+            if result.stdout.strip() != run_id:
+                raise RuntimeError(f"Refusing to remove unowned container {name}.")
+            # -v removes anonymous volumes attached to this disposable container.
+            run_checked(
+                ["docker", "rm", "-f", "-v", name],
+                label=f"Remove {name}",
+                capture=True,
+                timeout=60,
+            )
+            verify = subprocess.run(
+                ["docker", "inspect", name],
+                text=True,
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+            if verify.returncode == 0 or "no such" not in verify.stderr.lower():
+                raise RuntimeError(f"Could not verify removal of {name}.")
+            print(f"PASS: Removed {name}", flush=True)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            # Continue with other owned resources even if one cleanup fails.
+            errors.append(str(exc))
+    return errors
+
+
+def child(root, env, args, label):
+    run_checked(
+        [sys.executable, *args],
+        label=label,
+        cwd=root,
+        env=env,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true")
+    mode.add_argument("--regression", action="store_true")
+    args = parser.parse_args()
+    root = Path.cwd()
+    for relative in ("alembic.ini", "app/main.py", "tests/integration"):
+        if not (root / relative).exists():
+            parser.error("Run from the KIP repository root.")
+
+    run_id = uuid4().hex[:16]
+    postgres_name = f"kip-test-postgres-{run_id}"
+    qdrant_name = f"kip-test-qdrant-{run_id}"
+    database = f"kip_test_{run_id}"
+    collection = f"kip_test_{run_id}"
+    user = "kip_test_runner"
+    password = uuid4().hex + uuid4().hex  # Disposable test-only credential.
+    names = []
+    exit_code = 0
+
+    try:
+        print("=== ISOLATED KIP BACKEND TEST ENVIRONMENT ===", flush=True)
+        verify_development_stopped()
+        postgres_image = image_id(POSTGRES_SOURCE)
+        qdrant_image = image_id(QDRANT_SOURCE)
+
+        with tempfile.TemporaryDirectory(prefix="kip-test-") as storage:
+            names.append(postgres_name)
+            postgres_port = launch(
+                postgres_name,
+                postgres_image,
+                5432,
+                run_id,
+                variables={
+                    "POSTGRES_USER": user,
+                    "POSTGRES_PASSWORD": password,
+                    "POSTGRES_DB": database,
+                },
+            )
+            names.append(qdrant_name)
+            qdrant_port = launch(qdrant_name, qdrant_image, 6333, run_id)
+            qdrant_url = f"http://127.0.0.1:{qdrant_port}"
+
+            print(f"Test database: {database} (port {postgres_port})", flush=True)
+            print(f"Test collection: {collection} (port {qdrant_port})", flush=True)
+            wait_until_ready(postgres_name, user, database, qdrant_url)
+            print("PASS: Disposable services reachable", flush=True)
+
+            # The parent process / shell environment and .env are not changed.
+            env = os.environ.copy()
+            env.update({
+                "KIP_ENVIRONMENT": "test",
+                "KIP_POSTGRES_HOST": "127.0.0.1",
+                "KIP_POSTGRES_PORT": str(postgres_port),
+                "KIP_POSTGRES_DB": database,
+                "KIP_POSTGRES_USER": user,
+                "KIP_POSTGRES_PASSWORD": password,
+                "KIP_QDRANT_URL": qdrant_url,
+                "KIP_QDRANT_COLLECTION_NAME": collection,
+                "KIP_UPLOAD_STORAGE_DIR": storage,
+                "KIP_OPENAI_API_KEY": "",
+                "HF_HUB_OFFLINE": "1",
+                "TRANSFORMERS_OFFLINE": "1",
+            })
+            print("=== CONFIGURATION ISOLATION GUARDS ===", flush=True)
+            child(root, env, ["-c", CONFIG_CHECK], "Isolation configuration")
+            print("=== DATABASE MIGRATIONS ===", flush=True)
+            child(root, env, ["-m", "alembic", "upgrade", "head"], "Migrations")
+            print("=== APPLICATION PREFLIGHT ===", flush=True)
+            child(root, env, ["-c", SERVICE_CHECK], "Application preflight")
+
+            if args.regression:
+                print("=== FULL BACKEND REGRESSION ===", flush=True)
+                child(root, env, ["-m", "pytest"], "Backend regression suite")
+                print("PASS: Backend regression", flush=True)
+            else:
+                print("PASS: Isolated preflight; no regression tests run.", flush=True)
+    except KeyboardInterrupt:
+        print("Test run interrupted.", file=sys.stderr, flush=True)
+        exit_code = 130
+    except subprocess.TimeoutExpired:
+        print("ERROR: A test infrastructure operation timed out.", file=sys.stderr)
+        exit_code = 1
+    except (OSError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        exit_code = 1
+    finally:
+        print("=== DISPOSABLE RESOURCE CLEANUP ===", flush=True)
+        errors = cleanup(names, run_id)
+        for error in errors:
+            print(f"CLEANUP ERROR: {error}", file=sys.stderr)
+        if errors:
+            exit_code = 1
+
+    if not exit_code:
+        print("PASS: Isolated backend run and container cleanup.", flush=True)
+    return exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -2,9 +2,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.routes import health as health_routes
+from app.core.config import settings
 from app.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def configured_health_metadata(monkeypatch):
+    """Use deterministic metadata independently of runtime configuration."""
+    monkeypatch.setattr(settings, "app_name", "KIP Test Service")
+    monkeypatch.setattr(settings, "environment", "health-unit-test")
 
 
 def test_health_endpoint_returns_success():
@@ -15,8 +23,8 @@ def test_health_endpoint_returns_success():
     data = response.json()
 
     assert data["status"] == "ok"
-    assert data["service"] == "Knowledge Intelligence Platform"
-    assert data["environment"] == "development"
+    assert data["service"] == "KIP Test Service"
+    assert data["environment"] == "health-unit-test"
 
 
 def test_readiness_endpoint_returns_ready_when_dependencies_are_healthy(
@@ -46,8 +54,8 @@ def test_readiness_endpoint_returns_ready_when_dependencies_are_healthy(
     assert response.status_code == 200
     assert response.json() == {
         "status": "ready",
-        "service": "Knowledge Intelligence Platform",
-        "environment": "development",
+        "service": "KIP Test Service",
+        "environment": "health-unit-test",
         "dependencies": {
             "postgres": "healthy",
             "qdrant": "healthy",
@@ -115,8 +123,8 @@ def test_readiness_endpoint_returns_not_ready_when_dependencies_fail(
     assert response.status_code == 503
     assert response.json() == {
         "status": "not_ready",
-        "service": "Knowledge Intelligence Platform",
-        "environment": "development",
+        "service": "KIP Test Service",
+        "environment": "health-unit-test",
         "dependencies": expected_statuses,
     }
 

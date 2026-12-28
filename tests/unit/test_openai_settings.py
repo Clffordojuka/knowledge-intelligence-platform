@@ -1,3 +1,4 @@
+import os
 from decimal import Decimal
 
 import pytest
@@ -43,7 +44,12 @@ def test_openai_settings_have_expected_defaults(clean_openai_environment):
 
 def test_openai_settings_preserve_existing_project_defaults(
     clean_openai_environment,
+    monkeypatch,
 ):
+    for name in tuple(os.environ):
+        if name.upper().startswith("KIP_"):
+            monkeypatch.delenv(name, raising=False)
+
     config = Settings(_env_file=None)
 
     assert config.embedding_model_name == "BAAI/bge-small-en-v1.5"
