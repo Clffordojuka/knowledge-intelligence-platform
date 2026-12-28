@@ -4,7 +4,7 @@ The frontend application for the Knowledge Intelligence Platform (KIP), an evide
 
 The application provides a responsive workspace for knowledge-source management, AI-assisted question answering, evaluation analytics, and system administration.
 
-> **Current status - December 26, 2026:** Documents, AI Assistant, Evaluation Analytics and System Health are connected to validated backend contracts. The frontend has passed 346 automated tests, ESLint, TypeScript, responsive browser acceptance and a local production build. Settings is the next implementation milestone.
+> **Current status - December 28, 2026:** Knowledge Sources, AI Assistant, Evaluation Analytics, System Health and Settings are implemented for the planned MVP scope. The frontend has passed 380 automated tests, ESLint, TypeScript, responsive browser acceptance and a local production build. Latest engineering checkpoint: `3b8936f` (Milestone 3.21.7).
 
 ## Architecture
 
@@ -16,6 +16,9 @@ flowchart TD
     CHAT["AI Assistant"]
     EVAL["Evaluation Analytics"]
     HEALTH["System Health"]
+    SETTINGS["Settings"]
+    PREFS["Shared workspace preferences"]
+    STORAGE[("Browser local storage")]
     QUERY["Server-state and request management"]
     API["Typed API client and runtime decoders"]
     GATEWAY["Next.js gateway: /api/kip/*"]
@@ -29,6 +32,11 @@ flowchart TD
     CHAT --> QUERY
     EVAL --> QUERY
     HEALTH --> QUERY
+    SETTINGS --> QUERY
+    SETTINGS --> PREFS
+    DOC --> PREFS
+    HEALTH --> PREFS
+    PREFS <--> STORAGE
     QUERY --> API
     API --> GATEWAY
     GATEWAY --> BACKEND
@@ -64,6 +72,7 @@ Business logic, document processing, retrieval, generation, citation validation,
 - Route-aware navigation and workspace headers.
 - Light, dark, and system appearance modes.
 - Theme preference persistence.
+- Versioned browser-local workspace preferences with cross-tab synchronization.
 - Shared application providers.
 - Reusable page headers and content layouts.
 - Accessible navigation and keyboard interactions.
@@ -88,7 +97,7 @@ The Knowledge Sources workspace is connected to the validated document API and q
 
 Implemented document features:
 
-- Live document library with server-side pagination and manual refresh.
+- Live document library with configurable server-side pagination (10, 20 or 50 documents) and manual refresh.
 - Responsive document tables and mobile cards with bounded filename wrapping.
 - Independent processing and indexing badges.
 - Document detail sheet with extraction metadata, file information, document ID and UTC timestamps.
@@ -137,7 +146,16 @@ The workspace does not measure OpenAI availability, infrastructure resource util
 
 ### Settings
 
-The Settings route remains a presentational foundation. Appearance preferences are currently available through the shared application header. Expanded settings are the next milestone.
+- Light, dark and system appearance controls synchronized with the existing header theme selector.
+- Document page-size preference (10, 20 or 50), with pagination reset when the selected size changes and no unnecessary default-size request during hydration.
+- Optional 60-second System Health refresh preference shared bidirectionally with the health workspace.
+- On-demand backend connection verification, with validated service name, runtime environment and UTC verification time.
+- Safe unchecked, checking, verified and unverified states. A failed check does not display stale service metadata as verified.
+- Restore defaults (10 documents per page and automatic health refresh disabled) without changing theme or stored documents.
+
+Workspace preferences are stored under the browser-local key `kip-workspace-preferences` with schema version 1. The theme remains separately managed by `next-themes` under `kip-theme`. Preferences are validated, use a deterministic server-rendering snapshot, synchronize across same-origin tabs through storage events, and fall back to in-memory behavior in the current tab when local storage is unavailable.
+
+These preferences are per browser origin, not user-account settings. The Settings workspace uses the existing liveness endpoint through `/api/kip/health` only when requested; it does not poll or expose any protected backend configuration. Detailed dependency diagnostics remain in System Health.
 
 ## Application Routes
 
@@ -148,7 +166,7 @@ The Settings route remains a presentational foundation. Appearance preferences a
 | `/assistant` | Evidence-first AI assistant |
 | `/analytics` | Historical answer-quality, chunk-ranking and evidence evaluation |
 | `/admin/health` | System health and readiness |
-| `/settings` | Settings foundation; expanded preferences planned |
+| `/settings` | Appearance, persistent workspace preferences and read-only platform verification |
 
 ## Project Structure
 
@@ -178,6 +196,7 @@ frontend/
 │   │   │   ├── document-status-badge.tsx
 │   │   │   ├── document-upload-sheet.tsx
 │   │   │   └── documents-workspace.tsx
+│   │   ├── settings/
 │   │   ├── ui/
 │   │   ├── app-header.tsx
 │   │   ├── app-sidebar.tsx
@@ -187,6 +206,8 @@ frontend/
 │   │   └── theme-switcher.tsx
 │   ├── hooks/
 │   │   ├── use-documents.ts
+│   │   ├── use-platform-information.ts
+│   │   ├── use-workspace-preferences.ts
 │   │   ├── use-system-health.ts
 │   │   └── use-mobile.ts
 │   └── lib/
@@ -207,6 +228,8 @@ frontend/
 │       │   ├── formatting.ts
 │       │   ├── indexing-action.ts
 │       │   └── upload-validation.ts
+│       ├── preferences/
+│       ├── settings/
 │       ├── queries/
 │       │   └── documents.ts
 │       └── utils.ts
@@ -218,6 +241,9 @@ frontend/
 │   ├── document-queries.test.mjs
 │   ├── document-upload-validation.test.mjs
 │   ├── documents-api.test.mjs
+│   ├── browser-preference-storage.test.mjs
+│   ├── platform-information.test.mjs
+│   ├── workspace-preferences.test.mjs
 │   ├── health-api.test.mjs
 │   ├── health-observation.test.mjs
 │   ├── health-presentation.test.mjs
@@ -342,9 +368,9 @@ Run frontend automated tests:
 npm test
 ```
 
-The test suite uses the Node.js test runner and native TypeScript execution. Coverage includes API transport, runtime response decoding, error classification, document handling, question-answering contracts, evaluation analytics, health observation deadlines and cancellation, and presentation logic.
+The test suite uses the Node.js test runner and native TypeScript execution. Coverage includes API transport, runtime response decoding, error classification, document handling, question-answering contracts, evaluation analytics, health observation deadlines and cancellation, presentation logic, workspace preference validation, browser storage synchronization and platform metadata projection.
 
-The latest full regression run passed 346 tests with zero failures or skipped tests.
+The latest full regression run on December 28 passed 380 tests with zero failures or skipped tests.
 
 ## Production Build
 
@@ -525,6 +551,28 @@ The controlled health acceptance environment used a temporary mock backend. The 
 
 One production-build acceptance run recorded liveness at 179.72 ms and readiness at 323.09 ms. These are individual local gateway measurements, not service-level performance guarantees.
 
+### Settings workspace baseline
+
+Completed through commit `3b8936f` on December 28, 2026.
+
+| Validation | Result |
+|---|---|
+| Workspace preference regression tests | 17/17 |
+| Browser storage regression tests | 9/9 |
+| Platform information regression tests | 8/8 |
+| Total Settings regression tests | 34/34 |
+| Full frontend regression suite | 380/380 |
+| ESLint, TypeScript and production build | Passed |
+| Static page generation | 9/9 |
+| Production application routes | 6/6 HTTP 200 |
+| Production Settings gateway requests | 5/5 |
+| Responsive presentation and theme synchronization | Passed |
+| Persistence, cross-tab updates and pagination reset | Passed |
+| System Health refresh synchronization | Passed |
+| Connection verification, failure recovery and restore defaults | Passed |
+
+The local production smoke test made one liveness request and four document-list requests, with correlation ID propagation verified. Pagination returned 10, 14 and 14 documents at limits of 10, 20 and 50, respectively, and four documents at limit 10 and offset 10, preserving the 14-document development collection.
+
 These validation records do not establish production security, load-testing readiness or comprehensive automated browser coverage.
 
 ## Engineering Principles
@@ -553,7 +601,7 @@ Consult `AGENTS.md` and the installed Next.js documentation before introducing f
 | 3.21.4 | AI assistant and citation inspection (complete) |
 | 3.21.5 | Evaluation analytics API and dashboard (complete) |
 | 3.21.6 | System health and observability (complete) |
-| 3.21.7 | Settings workspace (next) |
+| 3.21.7 | Settings workspace (complete) |
 | Subsequent work | Security, deployment hardening and broader end-to-end validation |
 
 ---
