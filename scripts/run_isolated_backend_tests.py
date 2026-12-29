@@ -3,6 +3,7 @@
 Run from the repository root using the project's activated virtual environment.
 The default mode performs preflight only. --regression runs the regular
 pytest suite; --system runs the opt-in document-to-answer suite.
+--full-stack runs the separate production browser-to-backend suite.
 Stop the development containers before running. The runner never modifies them.
 """
 
@@ -185,43 +186,129 @@ def launch(name, image, container_port, run_id, *, variables=None):
         command.extend(("--env", f"{key}={value}"))
     command.append(image)
     run_checked(command, label=f"Start {name}", capture=True, timeout=60)
-    binding = run_checked(
-        ["docker", "port", name, f"{container_port}/tcp"],
-        label=f"Inspect {name} port",
-        capture=True,
-        timeout=15,
-    )
-    match = re.fullmatch(r"127\.0\.0\.1:(\d+)", binding)
-    if not match:
-        raise RuntimeError(f"Refusing unexpected published address for {name}.")
-    return int(match.group(1))
+    deadline = time.monotonic() + 15
 
-
-def wait_until_ready(postgres, user, database, qdrant_url):
-    deadline = time.monotonic() + 90
-    opener = build_opener(ProxyHandler({}))
     while time.monotonic() < deadline:
-        probe = subprocess.run(
+        raw = run_checked(
             [
-                "docker", "exec", postgres, "pg_isready",
-                "-h", "127.0.0.1", "-U", user, "-d", database,
+                "docker", "inspect", "--format",
+                "{{json .NetworkSettings.Ports}}", name,
             ],
-            capture_output=True,
-            timeout=8,
-            check=False,
+            label=f"Inspect {name} port",
+            capture=True,
+            timeout=15,
         )
+
         try:
-            with opener.open(f"{qdrant_url}/collections", timeout=3) as response:
+            mapping = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"Invalid Docker port mapping for {name}: {raw!r}"
+            ) from exc
+
+        if mapping is None:
+            time.sleep(0.5)
+            continue
+
+        if not isinstance(mapping, dict):
+            raise RuntimeError(f"Unexpected Docker mapping: {mapping!r}")
+
+        bindings = mapping.get(f"{container_port}/tcp")
+
+        if not bindings:
+            time.sleep(0.5)
+            continue
+
+        if (
+            not isinstance(bindings, list)
+            or len(bindings) != 1
+            or not isinstance(bindings[0], dict)
+            or bindings[0].get("HostIp") != "127.0.0.1"
+        ):
+            raise RuntimeError(
+                f"Refusing unsafe port binding for {name}: {bindings!r}"
+            )
+
+        value = bindings[0].get("HostPort", "")
+
+        if not isinstance(value, str) or not value.isdecimal():
+            raise RuntimeError(f"Invalid host port: {value!r}")
+
+        port = int(value)
+
+        if not 1024 <= port <= 65535 or port in (5432, 6333):
+            raise RuntimeError(f"Unexpected test port: {port}")
+
+        print(f"PASS: {name} bound to 127.0.0.1:{port}", flush=True)
+        return port
+
+    raise RuntimeError(f"Port mapping did not become ready for {name}.")
+
+
+def wait_until_ready(postgres, qdrant, user, database, qdrant_url):
+    deadline = time.monotonic() + 120
+    next_report = 0
+    opener = build_opener(ProxyHandler({}))
+
+    while time.monotonic() < deadline:
+        try:
+            probe = subprocess.run(
+                [
+                    "docker", "exec", postgres, "pg_isready",
+                    "-h", "127.0.0.1", "-U", user, "-d", database,
+                ],
+                text=True,
+                capture_output=True,
+                timeout=8,
+                check=False,
+            )
+            postgres_ready = probe.returncode == 0
+            postgres_detail = (probe.stdout or probe.stderr).strip()
+        except subprocess.TimeoutExpired:
+            postgres_ready = False
+            postgres_detail = "PostgreSQL probe timed out"
+
+        try:
+            with opener.open(f"{qdrant_url}/collections", timeout=5) as response:
+                body = json.load(response)
                 qdrant_ready = (
                     response.status == 200
-                    and "collections" in json.load(response).get("result", {})
+                    and isinstance(body, dict)
+                    and isinstance(body.get("result"), dict)
+                    and "collections" in body["result"]
                 )
-        except (OSError, ValueError):
+                qdrant_detail = f"HTTP {response.status}"
+        except (OSError, ValueError) as exc:
             qdrant_ready = False
-        if probe.returncode == 0 and qdrant_ready:
+            qdrant_detail = f"{type(exc).__name__}: {exc}"
+
+        if time.monotonic() >= next_report:
+            print(f"PostgreSQL readiness: {postgres_detail}", flush=True)
+            print(f"Qdrant readiness: {qdrant_detail}", flush=True)
+            next_report = time.monotonic() + 10
+
+        if postgres_ready and qdrant_ready:
             return
+
         time.sleep(1)
-    raise RuntimeError("Disposable PostgreSQL or Qdrant did not become ready.")
+
+    for name in (postgres, qdrant):
+        print(f"=== READINESS DIAGNOSTICS: {name} ===", flush=True)
+        try:
+            subprocess.run(
+                ["docker", "inspect", "--format", "{{json .State}}", name],
+                timeout=15,
+                check=False,
+            )
+            subprocess.run(
+                ["docker", "logs", "--tail", "25", name],
+                timeout=15,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"Diagnostic command timed out for {name}", flush=True)
+
+    raise RuntimeError("Disposable dependencies did not become ready.")
 
 
 def cleanup(names, run_id):
@@ -283,11 +370,21 @@ def main():
     mode.add_argument("--preflight", action="store_true")
     mode.add_argument("--regression", action="store_true")
     mode.add_argument("--system", action="store_true")
+    mode.add_argument("--full-stack", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
     for relative in ("alembic.ini", "app/main.py", "tests/integration"):
         if not (root / relative).exists():
             parser.error("Run from the KIP repository root.")
+
+    if args.full_stack:
+        from full_stack_acceptance import validate_frontend
+
+        try:
+            validate_frontend(root)
+        except (OSError, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
     run_id = uuid4().hex[:16]
     postgres_name = f"kip-test-postgres-{run_id}"
@@ -324,13 +421,14 @@ def main():
 
             print(f"Test database: {database} (port {postgres_port})", flush=True)
             print(f"Test collection: {collection} (port {qdrant_port})", flush=True)
-            wait_until_ready(postgres_name, user, database, qdrant_url)
+            wait_until_ready(postgres_name, qdrant_name, user, database, qdrant_url)
             print("PASS: Disposable services reachable", flush=True)
 
             # The parent process / shell environment and .env are not changed.
             env = os.environ.copy()
             env["KIP_QDRANT_TIMEOUT_SECONDS"] = "30"
             env.pop("KIP_SYSTEM_TEST_RUN_ID", None)
+            env.pop("KIP_FULL_STACK_RUN_ID", None)
             env.update({
                 "KIP_ENVIRONMENT": "test",
                 "KIP_POSTGRES_HOST": "127.0.0.1",
@@ -371,6 +469,11 @@ def main():
                     "Backend system integration suite",
                 )
                 print("PASS: Backend system integration", flush=True)
+            elif args.full_stack:
+                from full_stack_acceptance import run_full_stack
+
+                run_full_stack(root, env, run_id)
+                print("PASS: Full-stack integration", flush=True)
             else:
                 print("PASS: Isolated preflight; no regression tests run.", flush=True)
     except KeyboardInterrupt:
