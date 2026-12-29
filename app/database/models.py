@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -188,3 +190,129 @@ class Chunk(Base):
     document: Mapped["Document"] = relationship(
         back_populates="chunks",
     )
+
+
+class UserAccount(Base):
+    """Locally provisioned identity; roles do not imply document access."""
+
+    __tablename__ = "users"
+
+    __table_args__ = (
+        UniqueConstraint("username", name="uq_users_username"),
+        CheckConstraint(
+            "length(username) BETWEEN 3 AND 64 "
+            "AND username = lower(username) "
+            "AND username = trim(username)",
+            name="ck_users_username",
+        ),
+        CheckConstraint(
+            "role IN ('administrator', 'contributor', 'reader')",
+            name="ck_users_role",
+        ),
+        CheckConstraint(
+            "length(password_hash) BETWEEN 1 AND 512 "
+            "AND password_hash LIKE '$argon2id$%'",
+            name="ck_users_password_hash",
+        ),
+        CheckConstraint("auth_version > 0", name="ck_users_auth_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    username: Mapped[str] = mapped_column(String(64), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    role: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="reader", server_default="reader"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Changes to credentials or privileges must increment this version.
+    auth_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    sessions: Mapped[list["AuthSession"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class AuthSession(Base):
+    """Revocable session with digests only, bounded by idle and absolute expiry."""
+
+    __tablename__ = "auth_sessions"
+
+    __table_args__ = (
+        UniqueConstraint("token_digest", name="uq_auth_sessions_token_digest"),
+        CheckConstraint(
+            "length(token_digest) = 64 AND token_digest = lower(token_digest)",
+            name="ck_auth_sessions_token_digest",
+        ),
+        CheckConstraint(
+            "length(csrf_token_digest) = 64 "
+            "AND csrf_token_digest = lower(csrf_token_digest)",
+            name="ck_auth_sessions_csrf_digest",
+        ),
+        CheckConstraint(
+            "token_digest <> csrf_token_digest",
+            name="ck_auth_sessions_separate_credentials",
+        ),
+        CheckConstraint(
+            "auth_version > 0", name="ck_auth_sessions_auth_version"
+        ),
+        CheckConstraint(
+            "created_at <= last_seen_at "
+            "AND last_seen_at < idle_expires_at "
+            "AND idle_expires_at <= absolute_expires_at",
+            name="ck_auth_sessions_expiration",
+        ),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at",
+            name="ck_auth_sessions_revocation",
+        ),
+        Index("ix_auth_sessions_user_id", "user_id"),
+        Index("ix_auth_sessions_idle_expires_at", "idle_expires_at"),
+        Index("ix_auth_sessions_absolute_expires_at", "absolute_expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    csrf_token_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    auth_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Supply these times explicitly from one UTC clock observation.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    idle_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    absolute_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    user: Mapped["UserAccount"] = relationship(back_populates="sessions")

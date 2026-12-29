@@ -426,7 +426,7 @@ def main():
 
             # The parent process / shell environment and .env are not changed.
             env = os.environ.copy()
-            env["KIP_QDRANT_TIMEOUT_SECONDS"] = "30"
+            env["KIP_QDRANT_TIMEOUT_SECONDS"] = "60"
             env.pop("KIP_SYSTEM_TEST_RUN_ID", None)
             env.pop("KIP_FULL_STACK_RUN_ID", None)
             env.update({
