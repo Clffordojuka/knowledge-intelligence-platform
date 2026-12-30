@@ -1,11 +1,44 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.routes import health as health_routes
 from app.core.config import settings
 from app.main import app
+from app.security.http_policy import HTTPAuthPolicy
+from app.security.identity import SessionPrincipal
+from app.security.session_tokens import generate_session_token
 
 client = TestClient(app)
+
+
+@pytest.fixture
+def administrator_headers(monkeypatch):
+    now = datetime.now(UTC)
+    token = generate_session_token()
+    service = Mock()
+    service.authenticate_session.return_value = SessionPrincipal(
+        user_id=uuid4(),
+        username="synthetic-admin",
+        role="administrator",
+        auth_version=1,
+        session_id=uuid4(),
+        idle_expires_at=now + timedelta(minutes=15),
+        absolute_expires_at=now + timedelta(hours=8),
+    )
+    policy = HTTPAuthPolicy(
+        allowed_origins=frozenset({"https://kip.example.test"}),
+        secure_cookies=True,
+    )
+    monkeypatch.setattr(
+        app.state, "auth_runtime", SimpleNamespace(policy=policy, service=service),
+        raising=False,
+    )
+    return {"Cookie": f"{policy.session_cookie}={token}"}
 
 
 @pytest.fixture(autouse=True)
@@ -22,13 +55,13 @@ def test_health_endpoint_returns_success():
 
     data = response.json()
 
-    assert data["status"] == "ok"
-    assert data["service"] == "KIP Test Service"
-    assert data["environment"] == "health-unit-test"
+    assert data == {"status": "ok"}
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_readiness_endpoint_returns_ready_when_dependencies_are_healthy(
     monkeypatch,
+    administrator_headers,
 ):
     calls = []
 
@@ -49,7 +82,7 @@ def test_readiness_endpoint_returns_ready_when_dependencies_are_healthy(
         qdrant_check,
     )
 
-    response = client.get("/health/ready")
+    response = client.get("/health/ready", headers=administrator_headers)
 
     assert response.status_code == 200
     assert response.json() == {
@@ -94,6 +127,7 @@ def test_readiness_endpoint_returns_not_ready_when_dependencies_fail(
     monkeypatch,
     failed_dependency,
     expected_statuses,
+    administrator_headers,
 ):
     calls = []
 
@@ -118,7 +152,7 @@ def test_readiness_endpoint_returns_not_ready_when_dependencies_fail(
         qdrant_check,
     )
 
-    response = client.get("/health/ready")
+    response = client.get("/health/ready", headers=administrator_headers)
 
     assert response.status_code == 503
     assert response.json() == {

@@ -17,7 +17,13 @@ from app.generation.dependencies import (
     close_generation_provider,
     create_generation_service,
 )
+from app.security.application_boundary import (
+    ApplicationBoundaryMiddleware,
+    guarded_route_inventory,
+    register_guarded_router,
+)
 from app.security.http_auth import create_auth_runtime
+from app.security.request_authorization import AuthorizedAPIRoute
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +107,7 @@ async def handle_unhandled_exception(
         },
     )
 
-    response_headers = {}
+    response_headers = {"Cache-Control": "no-store"}
     if correlation_id is not None:
         response_headers["X-Correlation-ID"] = correlation_id
 
@@ -117,25 +123,31 @@ app = FastAPI(
     description="An AI-powered knowledge intelligence platform.",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    redirect_slashes=False,
 )
 
+app.router.route_class = AuthorizedAPIRoute
+app.add_middleware(ApplicationBoundaryMiddleware)
 app.add_middleware(RequestCorrelationMiddleware)
 
 app.add_exception_handler(Exception, handle_unhandled_exception)
 
-app.include_router(auth_router)
-app.include_router(documents_router)
-app.include_router(questions_router)
-app.include_router(health_router)
-app.include_router(analytics_router)
+register_guarded_router(app, auth_router)
+register_guarded_router(app, documents_router)
+register_guarded_router(app, questions_router)
+register_guarded_router(app, health_router)
+register_guarded_router(app, analytics_router)
 
 
 @app.get("/health", tags=["Health"])
 def health_check():
     """Return the application health status."""
 
-    return {
-        "status": "ok",
-        "service": settings.app_name,
-        "environment": settings.environment,
-    }
+    return {"status": "ok"}
+
+
+# Reject insecure route composition at import as well as request time.
+guarded_route_inventory(app)

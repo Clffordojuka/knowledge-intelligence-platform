@@ -1,7 +1,7 @@
 """Pre-handler authorization for explicitly guarded FastAPI routes.
 
-Attach AuthorizedAPIRoute to every application router in the enforcement step.
-Built-in documentation routes must also be disabled in the app constructor.
+Production composition requires AuthorizedAPIRoute for every operation
+and disables built-in documentation routes.
 """
 
 from collections.abc import Awaitable, Callable

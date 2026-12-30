@@ -78,7 +78,7 @@ class AuthenticationRuntime:
 def create_auth_runtime(*, environment: str) -> AuthenticationRuntime | None:
     """Configure once at startup; missing browser origins disable these routes.
 
-    Existing application endpoints remain unchanged in this integration phase.
+    Protected application endpoints fail closed when no runtime is configured.
     An invalid explicit policy is a startup error, not a permissive fallback.
     """
     try:

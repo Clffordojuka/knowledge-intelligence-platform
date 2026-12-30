@@ -1,4 +1,9 @@
-"""Real application lifecycle tests with controlled external generation only."""
+"""Real document-to-answer handler contracts on disposable dependencies.
+
+The application-level document routes remain locked until group permissions
+are implemented. This separate, in-process harness retains storage, retrieval
+and generation acceptance coverage without bypassing the production guard.
+"""
 
 import re
 from dataclasses import dataclass
@@ -9,12 +14,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.api.routes.documents import router as documents_router
+from app.api.routes.questions import router as questions_router
 from app.core.config import settings
 from app.database.models import Chunk, Document
 from app.database.session import SessionLocal
 from app.generation import dependencies as generation_dependencies
 from app.generation.schemas import GenerationOutput, GenerationRequest
-from app.main import app
 
 PRIMARY_FILENAME = "falcon_transfer_policy.txt"
 DISTRACTOR_FILENAME = "peregrine_transfer_policy.txt"
@@ -75,10 +81,15 @@ def _upload(client, filename: str, content: str) -> UUID:
 
 
 @pytest.fixture(scope="module")
-def corpus(isolated_qdrant):
-    # Seed the corpus once through the real API after isolation checks.
+def contract_app(contract_application_factory):
+    return contract_application_factory(documents_router, questions_router)
+
+
+@pytest.fixture(scope="module")
+def corpus(isolated_qdrant, contract_app):
+    # Seed once through the handler-contract API after isolation checks.
     # No generation provider is configured or needed during upload.
-    with TestClient(app) as client:
+    with TestClient(contract_app) as client:
         primary = _upload(client, PRIMARY_FILENAME, PRIMARY_CONTENT)
         distractor = _upload(client, DISTRACTOR_FILENAME, DISTRACTOR_CONTENT)
     assert primary != distractor
@@ -91,16 +102,16 @@ def provider():
 
 
 @pytest.fixture
-def client(corpus, provider, monkeypatch):
-    # Replace only the external provider factory. The real application
+def client(corpus, provider, monkeypatch, contract_app):
+    # Replace only the external provider factory. The shared provider
     # lifespan, GenerationService, get_rag_service and retrieval remain active.
     monkeypatch.setattr(
         generation_dependencies,
         "create_generation_provider",
         lambda config: provider,
     )
-    assert not app.dependency_overrides, "Unexpected API dependency override."
-    with TestClient(app) as test_client:
+    assert not contract_app.dependency_overrides, "Unexpected API dependency override."
+    with TestClient(contract_app) as test_client:
         yield test_client
 
 

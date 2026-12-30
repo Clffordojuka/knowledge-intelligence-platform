@@ -2,8 +2,9 @@
 
 Run from the repository root using the project's activated virtual environment.
 The default mode performs preflight only. --regression runs the regular
-pytest suite; --system runs the opt-in document-to-answer suite.
---full-stack runs the separate production browser-to-backend suite.
+pytest suite; --system runs isolated handler and security integration tests.
+The legacy browser-to-backend suite is temporarily closed while protected
+document endpoints await group authorization.
 Stop the development containers before running. The runner never modifies them.
 """
 
@@ -65,22 +66,32 @@ if not settings.qdrant_collection_name.startswith("kip_test_"):
 """
 
 SERVICE_CHECK = CONFIG_CHECK + """
-from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+import json
+from secrets import token_hex
+from uuid import uuid4
 
-from app.database.models import Chunk, Document
-from app.database.session import engine
+from fastapi.testclient import TestClient
+from sqlalchemy import delete, func, select, text
+
+from app.database.models import (
+    AuthSession, Chunk, Document, LoginAttemptBucket, UserAccount,
+)
+from app.database.session import SessionLocal, engine
 from app.main import app
+from app.security.http_policy import CSRF_HEADER
+from app.security.passwords import hash_password
 from app.vector_store.client import get_qdrant_client
 from app.vector_store.service import ensure_collection
 
 qdrant = get_qdrant_client()
 try:
     with engine.connect() as connection:
-        actual = connection.execute(text("SELECT current_database()")).scalar_one()
-        if actual != settings.postgres_db:
+        actual = connection.execute(
+            text("SELECT current_database(), current_user")
+        ).one()
+        if tuple(actual) != (settings.postgres_db, "kip_test_runner"):
             raise SystemExit("Connected to an unexpected PostgreSQL database.")
-        for model in (Document, Chunk):
+        for model in (Document, Chunk, UserAccount, AuthSession, LoginAttemptBucket):
             count = connection.execute(
                 select(func.count()).select_from(model)
             ).scalar_one()
@@ -99,22 +110,64 @@ try:
         raise SystemExit("The isolated vector collection was not empty.")
     print("PASS: Dedicated Qdrant collection initialized with zero points")
 
-    with TestClient(app) as client:
-        live = client.get("/health")
-        ready = client.get("/health/ready")
-        if live.status_code != 200 or live.json().get("status") != "ok":
-            raise SystemExit("Application liveness preflight failed.")
-        if ready.status_code != 200:
-            raise SystemExit("Application readiness preflight failed.")
-        body = ready.json()
-        if body.get("status") != "ready":
-            raise SystemExit("Unexpected readiness status.")
-        if body.get("dependencies") != {
-            "postgres": "healthy",
-            "qdrant": "healthy",
-        }:
-            raise SystemExit("Unexpected readiness dependency statuses.")
-    print("PASS: Actual FastAPI liveness and readiness")
+    # Provision one disposable administrator only after verifying the actual
+    # database and all storage/identity tables are empty. Never use a dev account.
+    origin = "http://127.0.0.1:3000"
+    os.environ["KIP_AUTH_HTTP_ALLOWED_ORIGINS"] = json.dumps([origin])
+    os.environ["KIP_AUTH_HTTP_ALLOW_INSECURE_LOOPBACK"] = "true"
+    user_id = uuid4()
+    username = f"test-preflight-{user_id.hex}"
+    password = token_hex(32)
+
+    with SessionLocal() as db, db.begin():
+        db.add(UserAccount(
+            id=user_id,
+            username=username,
+            password_hash=hash_password(password),
+            role="administrator",
+            is_active=True,
+            auth_version=1,
+        ))
+    try:
+        with TestClient(app, base_url=origin) as client:
+            live = client.get("/health")
+            if live.status_code != 200 or live.json() != {"status": "ok"}:
+                raise SystemExit("Application liveness preflight failed.")
+            if client.get("/health/ready").status_code != 401:
+                raise SystemExit("Anonymous readiness was not denied.")
+            login = client.post(
+                "/auth/login",
+                json={"username": username, "password": password},
+                headers={"Origin": origin},
+            )
+            if login.status_code != 200 or login.json().get("role") != "administrator":
+                raise SystemExit("Test administrator authentication failed.")
+            ready = client.get("/health/ready")
+            if ready.status_code != 200:
+                raise SystemExit("Authenticated readiness preflight failed.")
+            body = ready.json()
+            if body.get("status") != "ready" or body.get("dependencies") != {
+                "postgres": "healthy",
+                "qdrant": "healthy",
+            }:
+                raise SystemExit("Unexpected readiness dependency statuses.")
+            csrf = client.cookies.get("kip_dev_csrf")
+            if not csrf:
+                raise SystemExit("Missing test session verification credential.")
+            if client.post(
+                "/auth/logout", headers={"Origin": origin, CSRF_HEADER: csrf}
+            ).status_code != 204:
+                raise SystemExit("Test administrator logout failed.")
+            if client.get("/health/ready").status_code != 401:
+                raise SystemExit("Logout did not protect readiness.")
+        print("PASS: Minimal liveness and authenticated FastAPI readiness")
+    finally:
+        with SessionLocal() as db, db.begin():
+            db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+            db.execute(delete(UserAccount).where(UserAccount.id == user_id))
+            # The disposable admission table was verified empty above.
+            db.execute(delete(LoginAttemptBucket))
+
 finally:
     qdrant.close()
     get_qdrant_client.cache_clear()
@@ -378,13 +431,12 @@ def main():
             parser.error("Run from the KIP repository root.")
 
     if args.full_stack:
-        from full_stack_acceptance import validate_frontend
-
-        try:
-            validate_frontend(root)
-        except (OSError, RuntimeError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
+        parser.error(
+            "The legacy full-stack suite requires unauthenticated document "
+            "access and is suspended until scoped permissions and browser "
+            "authentication are integrated. Use --system for isolated security "
+            "and handler-contract acceptance."
+        )
 
     run_id = uuid4().hex[:16]
     postgres_name = f"kip-test-postgres-{run_id}"
@@ -440,6 +492,16 @@ def main():
                 "KIP_QDRANT_COLLECTION_NAME": collection,
                 "KIP_UPLOAD_STORAGE_DIR": storage,
                 "KIP_OPENAI_API_KEY": "",
+                # Unless a particular test explicitly configures the runtime,
+                # do not inherit local browser authentication settings.
+                "KIP_AUTH_HTTP_ALLOWED_ORIGINS": "[]",
+                "KIP_AUTH_HTTP_ALLOW_INSECURE_LOOPBACK": "false",
+                "KIP_AUTH_SESSION_IDLE_SECONDS": "900",
+                "KIP_AUTH_SESSION_ABSOLUTE_SECONDS": "28800",
+                "KIP_AUTH_RATE_ACCOUNT_LIMIT": "5",
+                "KIP_AUTH_RATE_ACCOUNT_WINDOW_SECONDS": "300",
+                "KIP_AUTH_RATE_GLOBAL_LIMIT": "30",
+                "KIP_AUTH_RATE_GLOBAL_WINDOW_SECONDS": "60",
                 "HF_HUB_OFFLINE": "1",
                 "TRANSFORMERS_OFFLINE": "1",
             })
@@ -469,11 +531,6 @@ def main():
                     "Backend system integration suite",
                 )
                 print("PASS: Backend system integration", flush=True)
-            elif args.full_stack:
-                from full_stack_acceptance import run_full_stack
-
-                run_full_stack(root, env, run_id)
-                print("PASS: Full-stack integration", flush=True)
             else:
                 print("PASS: Isolated preflight; no regression tests run.", flush=True)
     except KeyboardInterrupt:

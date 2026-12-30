@@ -8,11 +8,11 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from app.api.routes.documents import router
 from app.core.config import settings
 from app.database.base import Base
 from app.database.dependencies import get_db
 from app.database.models import Chunk, Document
-from app.main import app
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def db_session():
 
 
 @pytest.fixture
-def client(db_session, tmp_path, monkeypatch):
+def client(db_session, tmp_path, monkeypatch, contract_application_factory):
     """Provide a test client with isolated database and file storage."""
 
     monkeypatch.setattr(settings, "upload_storage_dir", tmp_path)
@@ -44,12 +44,13 @@ def client(db_session, tmp_path, monkeypatch):
     def override_get_db():
         yield db_session
 
-    app.dependency_overrides[get_db] = override_get_db
+    contract_app = contract_application_factory(router)
+    contract_app.dependency_overrides[get_db] = override_get_db
 
-    with TestClient(app) as test_client:
+    with TestClient(contract_app) as test_client:
         yield test_client
 
-    app.dependency_overrides.pop(get_db, None)
+    contract_app.dependency_overrides.pop(get_db, None)
 
 
 def test_upload_valid_txt_document(client, db_session):

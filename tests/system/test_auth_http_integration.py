@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -12,7 +13,13 @@ from sqlalchemy import delete, func, select, text
 
 from app.core.config import settings
 from app.core.logging import JSONFormatter
-from app.database.models import AuthSession, LoginAttemptBucket, UserAccount
+from app.database.models import (
+    AuthSession,
+    Chunk,
+    Document,
+    LoginAttemptBucket,
+    UserAccount,
+)
 from app.database.session import SessionLocal, engine
 from app.main import app
 from app.security.http_policy import CSRF_HEADER
@@ -26,7 +33,7 @@ PASSWORD = "synthetic isolated browser authentication phrase"
 
 
 @pytest.fixture
-def auth_client(monkeypatch):
+def auth_client(monkeypatch, request):
     run_id = os.environ.get("KIP_SYSTEM_TEST_RUN_ID")
     if run_id is None:
         pytest.skip("Use scripts/run_isolated_backend_tests.py --system.")
@@ -61,7 +68,7 @@ def auth_client(monkeypatch):
                 id=user_id,
                 username=username,
                 password_hash=hash_password(PASSWORD),
-                role="reader",
+                role=getattr(request, "param", "reader"),
                 is_active=True,
                 auth_version=1,
             )
@@ -249,3 +256,92 @@ def test_real_authentication_audit_correlates_verified_actor_and_revocation(
         session = db.scalar(select(AuthSession).where(AuthSession.user_id == user_id))
         assert session is not None
         assert session.revoked_at is not None
+
+
+@pytest.mark.parametrize(
+    ("auth_client", "expected_role"),
+    [
+        ("reader", "reader"),
+        ("contributor", "contributor"),
+        ("administrator", "administrator"),
+    ],
+    indirect=["auth_client"],
+)
+def test_real_http_locked_resources_and_role_specific_readiness(
+    auth_client, expected_role
+):
+    client, user_id, username = auth_client
+    operations = [
+        ("GET", "/documents"),
+        ("GET", f"/documents/{uuid4()}"),
+        ("POST", "/documents"),
+        ("POST", f"/documents/{uuid4()}/index"),
+        ("POST", "/questions/ask"),
+        ("GET", "/analytics/reports"),
+        ("GET", "/analytics/reports/synthetic"),
+    ]
+
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health/ready").status_code == 401
+    assert client.get("/openapi.json").status_code == 404
+    for method, path in operations:
+        response = client.request(method, path)
+        assert response.status_code == 401
+        assert response.headers["cache-control"] == "no-store"
+
+    with SessionLocal() as db:
+        counts_before = tuple(
+            db.scalar(select(func.count()).select_from(model))
+            for model in (Document, Chunk)
+        )
+    storage = Path(settings.upload_storage_dir)
+    files_before = set(storage.iterdir())
+
+    login = client.post(
+        "/auth/login",
+        json={"username": username, "password": PASSWORD},
+        headers={"Origin": ORIGIN},
+    )
+    assert login.status_code == 200
+    assert login.json()["role"] == expected_role
+    assert login.json()["user_id"] == str(user_id)
+
+    readiness = client.get("/health/ready")
+    if expected_role == "administrator":
+        assert readiness.status_code == 200
+        assert readiness.json()["dependencies"] == {
+            "postgres": "healthy",
+            "qdrant": "healthy",
+        }
+    else:
+        assert readiness.status_code == 403
+
+    csrf = client.cookies.get(CSRF_COOKIE)
+    assert csrf
+    headers = {"Origin": ORIGIN, CSRF_HEADER: csrf}
+    for method, path in operations:
+        response = client.request(method, path, headers=headers)
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Access denied."}
+        assert response.headers["cache-control"] == "no-store"
+
+    # Even a syntactically valid upload must not write files or rows.
+    response = client.post(
+        "/documents",
+        files={"file": ("synthetic.txt", b"test document", "text/plain")},
+        headers=headers,
+    )
+    assert response.status_code == 403
+    assert set(storage.iterdir()) == files_before
+    with SessionLocal() as db:
+        assert tuple(
+            db.scalar(select(func.count()).select_from(model))
+            for model in (Document, Chunk)
+        ) == counts_before
+
+    token = client.cookies.get(SESSION_COOKIE)
+    assert token
+    assert client.post("/auth/logout", headers=headers).status_code == 204
+    replay = client.get("/documents", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
+    assert replay.status_code == 401
+    assert replay.headers["cache-control"] == "no-store"

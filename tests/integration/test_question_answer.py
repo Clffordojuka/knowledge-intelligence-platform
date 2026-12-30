@@ -4,9 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_rag_service
+from app.api.routes.questions import router
 from app.generation.rag_service import RAGServiceError
 from app.generation.schemas import Citation, QuestionAnswerResponse
-from app.main import app
 
 
 class FakeRAGService:
@@ -37,11 +37,16 @@ class FakeRAGService:
 
 
 @pytest.fixture
-def client():
-    with TestClient(app) as test_client:
+def contract_app(contract_application_factory):
+    return contract_application_factory(router)
+
+
+@pytest.fixture
+def client(contract_app):
+    with TestClient(contract_app) as test_client:
         yield test_client
 
-    app.dependency_overrides.clear()
+    contract_app.dependency_overrides.clear()
 
 
 def make_answer_response():
@@ -69,7 +74,7 @@ def make_answer_response():
 
 def test_ask_question_returns_grounded_answer(client):
     service = FakeRAGService(response=make_answer_response())
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -90,7 +95,7 @@ def test_ask_question_returns_grounded_answer(client):
 def test_ask_question_passes_single_document_filter(client):
     document_id = uuid4()
     service = FakeRAGService(response=make_answer_response())
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -108,7 +113,7 @@ def test_ask_question_passes_single_document_filter(client):
 def test_ask_question_passes_multiple_document_filters(client):
     document_ids = [uuid4(), uuid4()]
     service = FakeRAGService(response=make_answer_response())
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -135,7 +140,7 @@ def test_ask_question_returns_insufficient_evidence(client):
     )
 
     service = FakeRAGService(response=response_body)
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -192,7 +197,7 @@ def test_ask_question_returns_gateway_error_for_rag_failure(client):
             message="Sensitive internal provider error.",
         )
     )
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -213,7 +218,7 @@ def test_ask_question_returns_503_when_provider_is_not_configured(client):
             message="No generation provider is configured.",
         )
     )
-    app.dependency_overrides[get_rag_service] = lambda: service
+    client.app.dependency_overrides[get_rag_service] = lambda: service
 
     response = client.post(
         "/questions/ask",
@@ -226,21 +231,21 @@ def test_ask_question_returns_503_when_provider_is_not_configured(client):
     )
 
 
-def test_ask_question_returns_safe_500_for_unexpected_failure(caplog):
+def test_ask_question_returns_safe_500_for_unexpected_failure(caplog, contract_app):
     import logging
 
     service = FakeRAGService(error=RuntimeError("Sensitive internal database failure."))
-    app.dependency_overrides[get_rag_service] = lambda: service
+    contract_app.dependency_overrides[get_rag_service] = lambda: service
 
     try:
-        with TestClient(app, raise_server_exceptions=False) as test_client:
+        with TestClient(contract_app, raise_server_exceptions=False) as test_client:
             with caplog.at_level(logging.ERROR, logger="app.main"):
                 response = test_client.post(
                     "/questions/ask",
                     json={"question": "What does the policy require?"},
                 )
     finally:
-        app.dependency_overrides.clear()
+        contract_app.dependency_overrides.clear()
 
     assert response.status_code == 500
     assert response.json()["detail"] == "An unexpected internal server error occurred."
