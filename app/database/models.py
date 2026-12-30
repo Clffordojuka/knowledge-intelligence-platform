@@ -316,3 +316,35 @@ class AuthSession(Base):
     )
 
     user: Mapped["UserAccount"] = relationship(back_populates="sessions")
+
+
+class LoginAttemptBucket(Base):
+    """Short-lived admission counters; never store credentials or raw usernames."""
+
+    __tablename__ = "login_attempt_buckets"
+
+    __table_args__ = (
+        CheckConstraint(
+            "scope IN ('global', 'account')", name="ck_login_buckets_scope"
+        ),
+        CheckConstraint(
+            "length(key_digest) = 64 AND key_digest = lower(key_digest)",
+            name="ck_login_buckets_digest",
+        ),
+        CheckConstraint(
+            "attempt_count > 0", name="ck_login_buckets_attempt_count"
+        ),
+        CheckConstraint(
+            "scope <> 'global' OR key_digest = "
+            "'0000000000000000000000000000000000000000000000000000000000000000'",
+            name="ck_login_buckets_global_key",
+        ),
+        Index("ix_login_attempt_buckets_expiry", "window_expires_at"),
+    )
+
+    scope: Mapped[str] = mapped_column(String(8), primary_key=True)
+    key_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    window_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
