@@ -345,8 +345,8 @@ class AuthenticationService:
             session_token, csrf_token=csrf_token, require_csrf=True, revoke=False
         )
 
-    def logout(self, session_token: str, csrf_token: str) -> None:
-        """Validate and revoke this session atomically, with CSRF verification."""
-        self._use_session(
+    def logout(self, session_token: str, csrf_token: str) -> SessionPrincipal:
+        """Revoke atomically and return the verified actor after commit."""
+        return self._use_session(
             session_token, csrf_token=csrf_token, require_csrf=True, revoke=True
         )

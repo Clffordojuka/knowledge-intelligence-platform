@@ -8,6 +8,9 @@ from app.core.request_context import get_correlation_id
 SAFE_EXTRA_FIELDS = frozenset(
     {
         "event",
+        "security_action",
+        "reason_code",
+        "actor_user_id",
         "status",
         "outcome",
         "stage",

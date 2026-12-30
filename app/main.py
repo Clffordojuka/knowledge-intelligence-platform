@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api.routes.analytics import router as analytics_router
+from app.api.routes.auth import router as auth_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.health import router as health_router
 from app.api.routes.questions import router as questions_router
@@ -16,6 +17,7 @@ from app.generation.dependencies import (
     close_generation_provider,
     create_generation_service,
 )
+from app.security.http_auth import create_auth_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,8 @@ async def lifespan(app: FastAPI):
         },
     )
 
+    app.state.auth_runtime = create_auth_runtime(environment=settings.environment)
+
     generation_service, generation_provider = create_generation_service()
 
     app.state.generation_service = generation_service
@@ -52,6 +56,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        app.state.auth_runtime = None
         try:
             await close_generation_provider(generation_provider)
         except Exception as exception:
@@ -118,6 +123,7 @@ app.add_middleware(RequestCorrelationMiddleware)
 
 app.add_exception_handler(Exception, handle_unhandled_exception)
 
+app.include_router(auth_router)
 app.include_router(documents_router)
 app.include_router(questions_router)
 app.include_router(health_router)
