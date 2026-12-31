@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,22 +21,38 @@ def _remove_stored_file(path: Path) -> None:
 
     try:
         path.unlink(missing_ok=True)
-    except OSError:
-        # Preserve the original database or duplicate error.
-        logger.exception("Could not remove uploaded file: %s", path)
+    except OSError as exc:
+        # Do not expose a storage path or the error's contents.
+        logger.error(
+            "Could not remove uploaded file.",
+            extra={
+                "event": "document_storage_cleanup_failed",
+                "exception_type": type(exc).__name__,
+            },
+        )
 
 
 def persist_document(
     db: Session,
     original_filename: str,
     stored_file: StoredFile,
+    *,
+    group_id: UUID | None = None,
 ) -> Document:
-    """Persist document metadata, rejecting duplicate file contents."""
+    """Persist a newly stored file in an explicit deduplication boundary.
+
+    This internal function does not authorize the caller. HTTP callers
+    must enforce write access before invoking it. None is reserved for
+    quarantined/legacy records, not access to all groups. The caller must
+    supply a fresh file path, never a path owned by another record.
+    """
+    duplicate_query = select(Document.id).where(
+        Document.group_id == group_id,
+        Document.sha256 == stored_file.sha256,
+    )
 
     try:
-        existing_id = db.scalar(
-            select(Document.id).where(Document.sha256 == stored_file.sha256)
-        )
+        existing_id = db.scalar(duplicate_query)
 
         if existing_id is not None:
             raise DuplicateDocumentError(
@@ -43,6 +60,7 @@ def persist_document(
             )
 
         document = Document(
+            group_id=group_id,
             filename=original_filename,
             content_type=stored_file.content_type,
             file_size_bytes=stored_file.size_bytes,
@@ -64,11 +82,10 @@ def persist_document(
         # duplicate check. The database's unique constraint handles that race.
         db.rollback()
 
-        existing_id = db.scalar(
-            select(Document.id).where(Document.sha256 == stored_file.sha256)
-        )
-
-        _remove_stored_file(stored_file.path)
+        try:
+            existing_id = db.scalar(duplicate_query)
+        finally:
+            _remove_stored_file(stored_file.path)
 
         if existing_id is not None:
             raise DuplicateDocumentError(

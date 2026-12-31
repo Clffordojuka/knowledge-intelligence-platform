@@ -15,6 +15,7 @@ from sqlalchemy import (
     Uuid,
     false,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -41,6 +42,14 @@ class Document(Base):
         ),
         Index("ix_documents_status", "status"),
         Index("ix_documents_group_id", "group_id"),
+        UniqueConstraint("group_id", "sha256", name="uq_documents_group_sha256"),
+        Index(
+            "uq_documents_legacy_sha256",
+            "sha256",
+            unique=True,
+            postgresql_where=text("group_id IS NULL"),
+            sqlite_where=text("group_id IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -71,7 +80,6 @@ class Document(Base):
 
     sha256: Mapped[str] = mapped_column(
         String(64),
-        unique=True,
         nullable=False,
     )
 
