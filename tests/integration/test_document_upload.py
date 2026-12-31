@@ -424,11 +424,11 @@ def test_retry_indexing_failure_returns_safe_error_and_logs_metadata(
 
     secret_message = "Sensitive retry indexing failure."
 
-    def fail_indexing(*, db, document_id):
+    def fail_indexing(*, db, document_id, principal):
         raise IndexingError(secret_message)
 
     monkeypatch.setattr(
-        "app.api.routes.documents.index_document",
+        "app.api.routes.documents.index_authorized_document",
         fail_indexing,
     )
 

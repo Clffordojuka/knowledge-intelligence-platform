@@ -250,6 +250,30 @@ def test_upload_preflight_denies_before_body_parsing(
     preflight.assert_called_once_with(actor, group)
 
 
+@pytest.mark.parametrize("role", ["reader", "administrator", "unexpected"])
+def test_reindex_refuses_noncontributor_before_dependencies(secured_client, role):
+    client, service, headers = secured_client
+    service.authenticate_session_with_csrf.return_value = principal(role)
+    response = client.post(f"/documents/{DOCUMENT_ID}/index", headers=headers)
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Access denied."}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_contributor_reindex_requires_trusted_origin_and_csrf(secured_client):
+    client, service, headers = secured_client
+    service.authenticate_session_with_csrf.return_value = principal("contributor")
+    for invalid in (
+        {**headers, "Origin": "https://other.example.test"},
+        {key: value for key, value in headers.items() if key != CSRF_HEADER},
+    ):
+        response = client.post(f"/documents/{DOCUMENT_ID}/index", headers=invalid)
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Request verification failed."}
+        assert response.headers["cache-control"] == "no-store"
+    service.authenticate_session_with_csrf.assert_not_called()
+
+
 def boundary_app():
     application = FastAPI(
         docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False

@@ -21,7 +21,6 @@ from app.api.schemas.documents import (
     DocumentResponse,
 )
 from app.database.dependencies import get_db
-from app.database.models import Document
 from app.ingestion.chunking.chunker import ChunkingConfig
 from app.ingestion.extractors.base import DocumentExtractionError
 from app.ingestion.services.document_query_service import (
@@ -49,7 +48,11 @@ from app.security.document_access import (
 )
 from app.security.identity import SessionPrincipal
 from app.security.upload_authorization import destination_group
-from app.vector_store.indexing import IndexingError, index_document
+from app.vector_store.indexing import (
+    IndexingError,
+    index_authorized_document,
+    index_document,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +294,29 @@ async def upload_document(
     return response.model_copy(update={"chunk_count": len(chunks)})
 
 
+def _index_document_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Document not found.",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _authorized_index_metadata(
+    db: Session, principal: SessionPrincipal, document_id: UUID
+) -> dict[str, object]:
+    """Read the final response from a freshly authorized, allowlisted query."""
+    try:
+        metadata = get_authorized_document(db, principal, document_id)
+    except DocumentAccessDeniedError:
+        raise _index_document_not_found() from None
+    except DocumentAccessUnavailableError as exc:
+        raise _document_read_failure(exc) from None
+    if metadata is None:
+        raise _index_document_not_found()
+    return metadata
+
+
 @router.post(
     "/{document_id}/index",
     response_model=DocumentResponse,
@@ -298,24 +324,22 @@ async def upload_document(
 )
 def retry_document_indexing(
     document_id: UUID,
+    principal: SessionPrincipal = Depends(get_document_upload_principal),
     db: Session = Depends(get_db),
 ) -> DocumentResponse:
-    """Retry vector indexing for an already processed document."""
-
-    document = db.get(Document, document_id)
-
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-
+    """Retry indexing only within the contributor's current write scope."""
     try:
-        result = index_document(
+        index_authorized_document(
             db=db,
             document_id=document_id,
+            principal=principal,
         )
-
+    except DocumentAccessDeniedError:
+        # Missing, unassigned, read-only and inaccessible documents have the
+        # same response, with no indexing/status information.
+        raise _index_document_not_found() from None
+    except DocumentAccessUnavailableError as exc:
+        raise _document_read_failure(exc) from None
     except IndexingError as exc:
         logger.error(
             "Document indexing retry failed.",
@@ -326,12 +350,13 @@ def retry_document_indexing(
                 "exception_type": type(exc).__name__,
             },
         )
-
+        # The operation may have been admitted before a grant was revoked.
+        # Do not reveal its outcome if the caller can no longer read the doc.
+        _authorized_index_metadata(db, principal, document_id)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Document indexing failed. Please try again later.",
-        ) from exc
+        ) from None
 
-    response = DocumentResponse.model_validate(document)
-
-    return response.model_copy(update={"chunk_count": result.indexed_chunks})
+    metadata = _authorized_index_metadata(db, principal, document_id)
+    return DocumentResponse.model_validate(metadata)

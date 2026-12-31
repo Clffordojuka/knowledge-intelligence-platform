@@ -5,11 +5,19 @@ from uuid import UUID
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.models import Chunk, Document
 from app.embeddings.service import get_embedding_service
+from app.security.document_access import (
+    DocumentAccessDeniedError,
+    DocumentAccessMode,
+    DocumentAccessService,
+    DocumentAccessUnavailableError,
+)
+from app.security.identity import SessionPrincipal
 from app.vector_store.client import get_qdrant_client
 from app.vector_store.service import ensure_collection
 
@@ -53,32 +61,75 @@ def index_document(
     document_id: UUID,
     client: QdrantClient | None = None,
 ) -> IndexingResult:
-    """Generate enriched embeddings and index a document's chunks in Qdrant."""
+    """Trusted internal indexing, including an already admitted upload."""
+    return _index_document(db, document_id, client, access=None)
 
-    document = db.get(Document, document_id)
 
-    if document is None:
-        raise DocumentNotFoundError(f"Document '{document_id}' was not found.")
+def index_authorized_document(
+    db: Session,
+    document_id: UUID,
+    principal: SessionPrincipal,
+    client: QdrantClient | None = None,
+) -> IndexingResult:
+    """Index an existing document only with a live contributor write grant."""
+    try:
+        access = DocumentAccessService(db, principal)
+        return _index_document(db, document_id, client, access=access)
+    except SQLAlchemyError:
+        db.rollback()
+        raise DocumentAccessUnavailableError() from None
 
-    if document.status != "completed":
-        raise IndexingError("Only successfully processed documents can be indexed.")
 
-    if document.indexing_status == "processing":
-        raise IndexingError("This document is already being indexed.")
+def _index_document(
+    db: Session,
+    document_id: UUID,
+    client: QdrantClient | None,
+    *,
+    access: DocumentAccessService | None,
+) -> IndexingResult:
+    """Serialize admission; external work starts only after a durable commit."""
+    try:
+        if access is None:
+            # Internal upload indexing must also serialize with HTTP retries.
+            document = db.get(
+                Document, document_id, with_for_update=True, populate_existing=True
+            )
+        else:
+            document = access.lock_document_for_write(document_id)
 
-    chunks = db.scalars(
-        select(Chunk)
-        .where(Chunk.document_id == document_id)
-        .order_by(Chunk.chunk_index)
-    ).all()
+        if document is None:
+            raise DocumentNotFoundError(f"Document '{document_id}' was not found.")
 
-    if not chunks:
-        raise IndexingError("Cannot index a document without extracted chunks.")
+        if document.status != "completed":
+            raise IndexingError("Only successfully processed documents can be indexed.")
 
-    # Commit the indexing state before performing external operations.
-    document.indexing_status = "processing"
-    db.commit()
+        if document.indexing_status == "processing":
+            raise IndexingError("This document is already being indexed.")
 
+        chunks = db.scalars(
+            select(Chunk)
+            .where(Chunk.document_id == document_id)
+            .order_by(Chunk.chunk_index)
+        ).all()
+
+        if not chunks:
+            raise IndexingError("Cannot index a document without extracted chunks.")
+
+        document.indexing_status = "processing"
+        if access is not None:
+            # Flush under the document and grant locks. Check expiry and live
+            # authorization once more before committing the indexing admission.
+            db.flush()
+            if not access.can_access_document(document_id, DocumentAccessMode.WRITE):
+                raise DocumentAccessDeniedError()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    # Admission is the authorization linearization point. A subsequently
+    # revoked grant does not cancel an already accepted indexing operation.
+    # The HTTP response must independently re-check read access.
     try:
         embedding_service = get_embedding_service()
 

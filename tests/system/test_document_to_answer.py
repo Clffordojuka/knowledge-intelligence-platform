@@ -1,6 +1,6 @@
 """Real document-to-answer handler contracts on disposable dependencies.
 
-Reindexing and question routes remain locked in the served application.
+Question routes remain locked in the served application.
 This in-process handler harness retains storage, retrieval and generation
 acceptance; real authenticated reads are covered by the authorization suite.
 """

@@ -281,8 +281,8 @@ def test_real_http_locked_resources_and_role_specific_readiness(
         ("GET", "/documents"),
         ("GET", f"/documents/{uuid4()}"),
     ]
+    reindex_path = f"/documents/{uuid4()}/index"
     locked_operations = [
-        ("POST", f"/documents/{uuid4()}/index"),
         ("POST", "/questions/ask"),
         ("GET", "/analytics/reports"),
         ("GET", "/analytics/reports/synthetic"),
@@ -291,7 +291,9 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/health/ready").status_code == 401
     assert client.get("/openapi.json").status_code == 404
-    for method, path in (*reads, ("POST", "/documents"), *locked_operations):
+    for method, path in (
+        *reads, ("POST", "/documents"), ("POST", reindex_path), *locked_operations
+    ):
         response = client.request(method, path)
         assert response.status_code == 401
         assert response.headers["cache-control"] == "no-store"
@@ -340,6 +342,15 @@ def test_real_http_locked_resources_and_role_specific_readiness(
         assert response.status_code == 403
         assert response.json() == {"detail": "Access denied."}
         assert response.headers["cache-control"] == "no-store"
+
+    retry = client.post(reindex_path, headers=headers)
+    if expected_role == "contributor":
+        assert retry.status_code == 404
+        assert retry.json() == {"detail": "Document not found."}
+    else:
+        assert retry.status_code == 403
+        assert retry.json() == {"detail": "Access denied."}
+    assert retry.headers["cache-control"] == "no-store"
 
     # An explicit but ungranted destination still cannot create any data.
     response = client.post(
@@ -728,3 +739,197 @@ def test_real_http_upload_requires_live_group_write_and_isolates_duplicates(
         assert snapshot() == accepted
     finally:
         remove_upload_test_groups(list(groups.values()))
+
+
+@pytest.mark.parametrize("auth_client", ["contributor"], indirect=True)
+def test_real_http_reindex_enforces_live_write_and_preserves_other_data(
+    auth_client, isolated_qdrant, remove_upload_test_groups, monkeypatch
+):
+    from app.vector_store import indexing
+
+    client, user_id, username = auth_client
+    groups = [uuid4(), uuid4()]
+    grant = GroupMembership.__table__
+    storage = Path(settings.upload_storage_dir)
+    collection = settings.qdrant_collection_name
+
+    def snapshot():
+        with SessionLocal() as db:
+            docs = db.execute(
+                select(
+                    Document.id, Document.group_id, Document.indexing_status,
+                    Document.updated_at,
+                ).order_by(Document.id)
+            ).all()
+            chunks = db.execute(
+                select(Chunk.id, Chunk.document_id, Chunk.content).order_by(Chunk.id)
+            ).all()
+        points, offset = isolated_qdrant.scroll(
+            collection_name=collection, limit=100,
+            with_payload=True, with_vectors=True,
+        )
+        assert offset is None
+        return docs, chunks, {
+            str(p.id): (p.payload, p.vector) for p in points
+        }, {path: path.read_bytes() for path in storage.iterdir()}
+
+    def set_grant(group, level):
+        with SessionLocal() as db, db.begin():
+            db.execute(
+                update(grant)
+                .where(grant.c.group_id == group, grant.c.user_id == user_id)
+                .values(access_level=level)
+            )
+
+    def reindex(document_id, request_headers=None):
+        return client.post(
+            f"/documents/{document_id}/index",
+            headers=headers if request_headers is None else request_headers,
+        )
+
+    def hidden(response):
+        assert response.status_code == 404, response.text
+        assert response.json() == {"detail": "Document not found."}
+        assert response.headers["cache-control"] == "no-store"
+
+    try:
+        with SessionLocal() as db, db.begin():
+            for group in groups:
+                db.add(
+                    AccessGroup(
+                        id=group, slug=f"test-reindex-{group.hex}",
+                        display_name="Synthetic reindex group", is_active=True,
+                    )
+                )
+            db.flush()
+            for group in groups:
+                db.add(
+                    GroupMembership(
+                        group_id=group, user_id=user_id, access_level="write"
+                    )
+                )
+
+        login = client.post(
+            "/auth/login",
+            json={"username": username, "password": PASSWORD},
+            headers={"Origin": ORIGIN},
+        )
+        assert login.status_code == 200
+        headers = {"Origin": ORIGIN, CSRF_HEADER: client.cookies.get(CSRF_COOKIE)}
+        ids = []
+        for group in groups:
+            response = client.post(
+                "/documents", params={"group_id": str(group)}, headers=headers,
+                files={"file": (
+                    "reindex.txt",
+                    b"1. Synthetic indexing policy\n\nTest document evidence.",
+                    "text/plain",
+                )},
+            )
+            assert response.status_code == 201, response.text
+            assert response.json()["indexing_status"] == "completed"
+            ids.append(UUID(response.json()["id"]))
+
+        # One read-only scope and one writable scope. Force a genuine retry.
+        set_grant(groups[0], "read")
+        with SessionLocal() as db, db.begin():
+            db.get(Document, ids[1]).indexing_status = "failed"
+        baseline = snapshot()
+
+        # A denial must never reach embedding or the vector client.
+        with monkeypatch.context() as patch:
+            def unexpected_embedding():
+                pytest.fail("Denied reindex attempted embedding")
+
+            patch.setattr(indexing, "get_embedding_service", unexpected_embedding)
+            hidden(reindex(ids[0]))
+            hidden(reindex(uuid4()))
+            assert reindex(ids[1], {"Origin": ORIGIN}).status_code == 403
+            assert reindex(
+                ids[1], {**headers, "Origin": "https://other.example.test"}
+            ).status_code == 403
+            assert snapshot() == baseline
+
+        result = reindex(ids[1])
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "no-store"
+        assert result.json()["id"] == str(ids[1])
+        assert result.json()["indexing_status"] == "completed"
+        assert "storage_path" not in result.json() and "sha256" not in result.json()
+        success = snapshot()
+        assert success[1] == baseline[1]
+        assert success[3] == baseline[3]
+        assert set(success[2]) == set(baseline[2])
+        assert {
+            key: value for key, value in success[2].items()
+            if value[0]["document_id"] != str(ids[1])
+        } == {
+            key: value for key, value in baseline[2].items()
+            if value[0]["document_id"] != str(ids[1])
+        }
+        assert [row for row in success[0] if row[0] == ids[0]] == [
+            row for row in baseline[0] if row[0] == ids[0]
+        ]
+
+        # The real PostgreSQL row lock prevents a concurrent ownership move
+        # before admission. No ownership move actually commits.
+        actor = client.app.state.auth_runtime.service.authenticate_session(
+            client.cookies.get(SESSION_COOKIE)
+        )
+        with SessionLocal() as db:
+            DocumentAccessService(db, actor).lock_document_for_write(ids[1])
+            with SessionLocal() as mover:
+                mover.execute(text("SET LOCAL lock_timeout = '250ms'"))
+                with pytest.raises(DBAPIError) as failure:
+                    mover.execute(
+                        update(Document)
+                        .where(Document.id == ids[1])
+                        .values(group_id=None)
+                    )
+                assert failure.value.orig.sqlstate == "55P03"
+                mover.rollback()
+            db.rollback()
+
+        # Revoke the write grant after HTTP authentication, but before
+        # indexing admission. Even a stale verified principal cannot proceed.
+        real_index = document_routes.index_authorized_document
+
+        def downgrade_then_index(*, db, document_id, principal):
+            set_grant(groups[1], "read")
+            return real_index(db, document_id, principal)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                document_routes, "index_authorized_document", downgrade_then_index
+            )
+            hidden(reindex(ids[1]))
+        assert snapshot() == success
+
+        set_grant(groups[1], "write")
+        real_embedding = indexing.get_embedding_service
+
+        # Once admitted, indexing may complete, but a membership revoked
+        # during external work must suppress the final response metadata.
+        def revoke_after_admission():
+            with SessionLocal() as db, db.begin():
+                assert db.get(Document, ids[1]).indexing_status == "processing"
+                db.execute(
+                    delete(grant).where(
+                        grant.c.group_id == groups[1], grant.c.user_id == user_id
+                    )
+                )
+            return real_embedding()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(indexing, "get_embedding_service", revoke_after_admission)
+            hidden(reindex(ids[1]))
+        with SessionLocal() as db:
+            assert db.get(Document, ids[1]).indexing_status == "completed"
+        after = snapshot()
+        assert after[1] == success[1]
+        assert after[3] == success[3]
+        assert set(after[2]) == set(success[2])
+        hidden(reindex(ids[1]))
+        assert snapshot() == after
+    finally:
+        remove_upload_test_groups(groups)

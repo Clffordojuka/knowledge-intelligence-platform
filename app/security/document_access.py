@@ -206,6 +206,42 @@ class DocumentAccessService:
         if not self.can_access_group(group_id, DocumentAccessMode.WRITE):
             raise DocumentAccessDeniedError()
 
+    def lock_document_for_write(self, document_id: UUID) -> Document:
+        """Lock live authorization and ownership before an indexing admission.
+
+        Lock the identity/group rows first, then the document itself. The
+        caller must retain this transaction until admission commits, and
+        roll it back on denial or failure. Do not expose unscoped metadata.
+        """
+        if not isinstance(document_id, UUID):
+            raise DocumentAccessDeniedError()
+        try:
+            with self._db.no_autoflush:
+                group_id = self._db.scalar(
+                    select(_DOCUMENTS.c.group_id).where(
+                        _DOCUMENTS.c.id == document_id,
+                        _DOCUMENTS.c.group_id.in_(
+                            self.group_ids_query(DocumentAccessMode.WRITE)
+                        ),
+                    )
+                )
+                if group_id is None:
+                    raise DocumentAccessDeniedError()
+                self.require_group_write(group_id, lock=True)
+                document = self._db.scalar(
+                    select(Document)
+                    .where(Document.id == document_id, Document.group_id == group_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if document is None or not self.can_access_document(
+                    document_id, DocumentAccessMode.WRITE
+                ):
+                    raise DocumentAccessDeniedError()
+                return document
+        except SQLAlchemyError:
+            raise DocumentAccessUnavailableError() from None
+
     def can_access_document(
         self, document_id: UUID, mode: DocumentAccessMode
     ) -> bool:
