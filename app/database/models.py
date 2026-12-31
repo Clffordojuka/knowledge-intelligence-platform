@@ -40,12 +40,25 @@ class Document(Base):
             name="ck_documents_indexing_status",
         ),
         Index("ix_documents_status", "status"),
+        Index("ix_documents_group_id", "group_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+    )
+
+    # Legacy and quarantined documents have no access group.
+    # Never interpret NULL as a public or unrestricted document.
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "access_groups.id",
+            name="fk_documents_group_id_access_groups",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
     )
 
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -347,4 +360,85 @@ class LoginAttemptBucket(Base):
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False)
     window_expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
+    )
+
+
+class AccessGroup(Base):
+    """Document ownership boundary within the organization's deployment."""
+
+    __tablename__ = "access_groups"
+
+    __table_args__ = (
+        UniqueConstraint("slug", name="uq_access_groups_slug"),
+        CheckConstraint(
+            "length(slug) BETWEEN 3 AND 64 "
+            "AND slug = lower(slug) AND slug = trim(slug)",
+            name="ck_access_groups_slug",
+        ),
+        CheckConstraint(
+            "length(display_name) BETWEEN 1 AND 120 "
+            "AND display_name = trim(display_name)",
+            name="ck_access_groups_display_name",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class GroupMembership(Base):
+    """Explicit group grant; account and group activity also matter at access time."""
+
+    __tablename__ = "group_memberships"
+
+    __table_args__ = (
+        CheckConstraint(
+            "access_level IN ('read', 'write')",
+            name="ck_group_memberships_access_level",
+        ),
+        Index("ix_group_memberships_user_id", "user_id"),
+    )
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "access_groups.id",
+            name="fk_group_memberships_group_id_access_groups",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            name="fk_group_memberships_user_id_users",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    access_level: Mapped[str] = mapped_column(String(5), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )

@@ -8,10 +8,23 @@ from uuid import uuid4
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import create_engine, delete, func, inspect, select, text
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    MetaData,
+    String,
+    Table,
+    Uuid,
+    create_engine,
+    delete,
+    func,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.exc import IntegrityError
 
-from app.database.models import AuthSession, Chunk, Document, UserAccount
+from app.database.models import AuthSession, Chunk, UserAccount
 from app.security.passwords import hash_password
 from app.security.session_tokens import digest_session_token, generate_session_token
 
@@ -222,11 +235,23 @@ def test_migration_is_additive_and_reversible_for_legacy_documents():
     try:
         with engine.begin() as conn:
             conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-            Document.__table__.create(conn)
+            # Freeze a representative pre-identity document schema rather than
+            # letting later ORM ownership columns change this historical test.
+            legacy_documents = Table(
+                "documents",
+                MetaData(),
+                Column("id", Uuid(), primary_key=True),
+                Column("filename", String(255), nullable=False),
+                Column("content_type", String(100), nullable=False),
+                Column("file_size_bytes", BigInteger(), nullable=False),
+                Column("sha256", String(64), nullable=False, unique=True),
+                Column("storage_path", String(1024), nullable=False),
+            )
+            legacy_documents.create(conn)
             Chunk.__table__.create(conn)
             document_id = uuid4()
             conn.execute(
-                Document.__table__.insert().values(
+                legacy_documents.insert().values(
                     id=document_id,
                     filename="synthetic.txt",
                     content_type="text/plain",
@@ -253,7 +278,7 @@ def test_migration_is_additive_and_reversible_for_legacy_documents():
                 else:
                     assert not tables.intersection(identity_tables)
                 assert conn.scalar(
-                    select(Document.__table__.c.id)
+                    select(legacy_documents.c.id)
                 ) == document_id
                 assert conn.scalar(select(Chunk.__table__.c.content)) == "synthetic"
     finally:
