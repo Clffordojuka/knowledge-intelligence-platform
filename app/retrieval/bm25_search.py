@@ -100,75 +100,80 @@ def search_bm25(
 
         rows = db.execute(statement).all()
 
-        if not rows:
-            return []
-
-        chunks = [row[0] for row in rows]
-        filenames = [row[1] for row in rows]
-
-        tokenized_corpus = [
-            tokenize(
-                build_bm25_search_text(
-                    section_title=chunk.section_title,
-                    content=chunk.content,
-                )
-            )
-            for chunk in chunks
-        ]
-
-        valid_indices = [
-            index for index, tokens in enumerate(tokenized_corpus) if tokens
-        ]
-
-        if not valid_indices:
-            return []
-
-        valid_chunks = [chunks[index] for index in valid_indices]
-
-        valid_filenames = [filenames[index] for index in valid_indices]
-
-        valid_corpus = [tokenized_corpus[index] for index in valid_indices]
-
-        bm25 = BM25Okapi(valid_corpus)
-        scores = bm25.get_scores(query_tokens)
-
-        ranked_indices = sorted(
-            range(len(scores)),
-            key=lambda index: (-scores[index], index),
-        )
-
-        results = []
-
-        for index in ranked_indices:
-            score = float(scores[index])
-
-            # Do not return chunks that contain none of the query terms.
-            if not isfinite(score) or score <= 0:
-                continue
-
-            chunk = valid_chunks[index]
-
-            results.append(
-                BM25SearchResult(
-                    chunk_id=chunk.id,
-                    document_id=chunk.document_id,
-                    chunk_index=chunk.chunk_index,
-                    content=chunk.content,
-                    score=score,
-                    filename=valid_filenames[index],
-                    page_start=chunk.page_start,
-                    page_end=chunk.page_end,
-                    section_title=getattr(chunk, "section_title", None),
-                )
-            )
-
-            if len(results) >= limit:
-                break
-
-        return results
+        return rank_bm25_rows(rows, query_tokens, limit)
 
     except BM25RetrievalError:
         raise
 
     except Exception as exc:
         raise BM25RetrievalError("BM25 keyword retrieval failed.") from exc
+
+
+def rank_bm25_rows(rows, query_tokens: list[str], limit: int) -> list[BM25SearchResult]:
+    """Rank already selected rows; the caller owns corpus authorization."""
+    if not rows:
+        return []
+
+    chunks = [row[0] for row in rows]
+    filenames = [row[1] for row in rows]
+
+    tokenized_corpus = [
+        tokenize(
+            build_bm25_search_text(
+                section_title=chunk.section_title,
+                content=chunk.content,
+            )
+        )
+        for chunk in chunks
+    ]
+
+    valid_indices = [
+        index for index, tokens in enumerate(tokenized_corpus) if tokens
+    ]
+
+    if not valid_indices:
+        return []
+
+    valid_chunks = [chunks[index] for index in valid_indices]
+
+    valid_filenames = [filenames[index] for index in valid_indices]
+
+    valid_corpus = [tokenized_corpus[index] for index in valid_indices]
+
+    bm25 = BM25Okapi(valid_corpus)
+    scores = bm25.get_scores(query_tokens)
+
+    ranked_indices = sorted(
+        range(len(scores)),
+        key=lambda index: (-scores[index], index),
+    )
+
+    results = []
+
+    for index in ranked_indices:
+        score = float(scores[index])
+
+        # Do not return chunks that contain none of the query terms.
+        if not isfinite(score) or score <= 0:
+            continue
+
+        chunk = valid_chunks[index]
+
+        results.append(
+            BM25SearchResult(
+                chunk_id=chunk.id,
+                document_id=chunk.document_id,
+                chunk_index=chunk.chunk_index,
+                content=chunk.content,
+                score=score,
+                filename=valid_filenames[index],
+                page_start=chunk.page_start,
+                page_end=chunk.page_end,
+                section_title=getattr(chunk, "section_title", None),
+            )
+        )
+
+        if len(results) >= limit:
+            break
+
+    return results
