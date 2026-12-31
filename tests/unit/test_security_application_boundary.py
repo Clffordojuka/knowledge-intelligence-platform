@@ -29,16 +29,22 @@ from app.security.session_tokens import generate_session_token
 
 ORIGIN = "https://kip.example.test"
 DOCUMENT_ID = "8beed12a-b9b0-46de-bfad-6afcfdcbadbe"
-LOCKED_OPERATIONS = (
+DOCUMENT_READ_OPERATIONS = (
     ("GET", "/documents"),
     ("GET", f"/documents/{DOCUMENT_ID}"),
+)
+LOCKED_OPERATIONS = (
     ("POST", "/documents"),
     ("POST", f"/documents/{DOCUMENT_ID}/index"),
     ("POST", "/questions/ask"),
     ("GET", "/analytics/reports"),
     ("GET", "/analytics/reports/synthetic"),
 )
-PROTECTED_OPERATIONS = (*LOCKED_OPERATIONS, ("GET", "/health/ready"))
+PROTECTED_OPERATIONS = (
+    *DOCUMENT_READ_OPERATIONS,
+    *LOCKED_OPERATIONS,
+    ("GET", "/health/ready"),
+)
 
 
 def principal(role):
@@ -125,6 +131,17 @@ def test_even_administrator_cannot_access_ungranted_resources(
         service.authenticate_session.assert_not_called()
     else:
         service.authenticate_session.assert_called_once()
+
+
+@pytest.mark.parametrize(("method", "path"), DOCUMENT_READ_OPERATIONS)
+def test_document_reads_reject_unrecognized_role_before_dependencies(
+    secured_client, method, path
+):
+    client, service, headers = secured_client
+    service.authenticate_session.return_value = principal("unexpected")
+    response = client.request(method, path, headers=headers)
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("role", ["reader", "contributor", "unexpected"])

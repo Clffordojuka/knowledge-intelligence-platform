@@ -2,7 +2,16 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.api.schemas.documents import (
@@ -15,8 +24,8 @@ from app.database.models import Document
 from app.ingestion.chunking.chunker import ChunkingConfig
 from app.ingestion.extractors.base import DocumentExtractionError
 from app.ingestion.services.document_query_service import (
-    get_document_with_chunk_count,
-    list_documents,
+    get_authorized_document,
+    list_authorized_documents,
 )
 from app.ingestion.services.document_service import (
     DuplicateDocumentError,
@@ -31,6 +40,11 @@ from app.ingestion.services.storage import (
     UploadTooLargeError,
     store_upload,
 )
+from app.security.document_access import (
+    DocumentAccessDeniedError,
+    DocumentAccessUnavailableError,
+)
+from app.security.identity import SessionPrincipal
 from app.vector_store.indexing import IndexingError, index_document
 
 logger = logging.getLogger(__name__)
@@ -41,6 +55,32 @@ router = APIRouter(
 )
 
 
+def get_document_read_principal(request: Request) -> SessionPrincipal:
+    """Accept identity established by the server-matched authorization guard."""
+    principal = getattr(request.state, "principal", None)
+    if not isinstance(principal, SessionPrincipal):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required.",
+            headers={"Cache-Control": "no-store"},
+        )
+    return principal
+
+
+def _document_read_failure(error: Exception) -> HTTPException:
+    if isinstance(error, DocumentAccessDeniedError):
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied.",
+            headers={"Cache-Control": "no-store"},
+        )
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Document authorization is temporarily unavailable.",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get(
     "",
     response_model=DocumentListResponse,
@@ -49,25 +89,19 @@ router = APIRouter(
 def get_documents(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    principal: SessionPrincipal = Depends(get_document_read_principal),
     db: Session = Depends(get_db),
 ) -> DocumentListResponse:
-    """Return a paginated list of uploaded documents."""
-
-    documents, total = list_documents(
-        db,
-        limit=limit,
-        offset=offset,
-    )
-
-    items = [
-        DocumentResponse.model_validate(document).model_copy(
-            update={"chunk_count": chunk_count}
+    """Return only documents in the authenticated principal's read scope."""
+    try:
+        documents, total = list_authorized_documents(
+            db, principal, limit=limit, offset=offset
         )
-        for document, chunk_count in documents
-    ]
+    except (DocumentAccessDeniedError, DocumentAccessUnavailableError) as exc:
+        raise _document_read_failure(exc) from None
 
     return DocumentListResponse(
-        items=items,
+        items=[DocumentResponse.model_validate(item) for item in documents],
         total=total,
         limit=limit,
         offset=offset,
@@ -81,26 +115,23 @@ def get_documents(
 )
 def get_document_detail(
     document_id: UUID,
+    principal: SessionPrincipal = Depends(get_document_read_principal),
     db: Session = Depends(get_db),
 ) -> DocumentDetailResponse:
-    """Return public metadata for a single document."""
+    """Return allowlisted metadata only within the principal's read scope."""
+    try:
+        document = get_authorized_document(db, principal, document_id)
+    except (DocumentAccessDeniedError, DocumentAccessUnavailableError) as exc:
+        raise _document_read_failure(exc) from None
 
-    result = get_document_with_chunk_count(
-        db,
-        document_id,
-    )
-
-    if result is None:
+    if document is None:
+        # Do not reveal whether an inaccessible document exists.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found.",
         )
 
-    document, chunk_count = result
-
-    return DocumentDetailResponse.model_validate(document).model_copy(
-        update={"chunk_count": chunk_count}
-    )
+    return DocumentDetailResponse.model_validate(document)
 
 
 @router.post(

@@ -4,19 +4,22 @@ import json
 import logging
 import os
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 
 from app.core.config import settings
 from app.core.logging import JSONFormatter
 from app.database.models import (
+    AccessGroup,
     AuthSession,
     Chunk,
     Document,
+    GroupMembership,
     LoginAttemptBucket,
     UserAccount,
 )
@@ -271,9 +274,11 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     auth_client, expected_role
 ):
     client, user_id, username = auth_client
-    operations = [
+    reads = [
         ("GET", "/documents"),
         ("GET", f"/documents/{uuid4()}"),
+    ]
+    locked_operations = [
         ("POST", "/documents"),
         ("POST", f"/documents/{uuid4()}/index"),
         ("POST", "/questions/ask"),
@@ -284,7 +289,7 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/health/ready").status_code == 401
     assert client.get("/openapi.json").status_code == 404
-    for method, path in operations:
+    for method, path in (*reads, *locked_operations):
         response = client.request(method, path)
         assert response.status_code == 401
         assert response.headers["cache-control"] == "no-store"
@@ -319,7 +324,16 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     csrf = client.cookies.get(CSRF_COOKIE)
     assert csrf
     headers = {"Origin": ORIGIN, CSRF_HEADER: csrf}
-    for method, path in operations:
+    listing = client.get("/documents", headers=headers)
+    assert listing.status_code == 200
+    assert listing.json() == {"items": [], "total": 0, "limit": 25, "offset": 0}
+    assert listing.headers["cache-control"] == "no-store"
+    detail = client.get(reads[1][1], headers=headers)
+    assert detail.status_code == 404
+    assert detail.json() == {"detail": "Document not found."}
+    assert detail.headers["cache-control"] == "no-store"
+
+    for method, path in locked_operations:
         response = client.request(method, path, headers=headers)
         assert response.status_code == 403
         assert response.json() == {"detail": "Access denied."}
@@ -345,3 +359,180 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     replay = client.get("/documents", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
     assert replay.status_code == 401
     assert replay.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "auth_client", ["reader", "contributor", "administrator"], indirect=True
+)
+def test_real_http_document_metadata_and_pagination_respect_live_group_scope(
+    auth_client,
+):
+    """The actual mounted routes cannot disclose another group's documents."""
+    client, user_id, username = auth_client
+    groups = {name: uuid4() for name in ("alpha", "beta", "dormant")}
+    docs = {
+        name: uuid4()
+        for name in ("alpha-old", "alpha-new", "beta", "dormant", "legacy")
+    }
+    group_table = AccessGroup.__table__
+    membership_table = GroupMembership.__table__
+    doc_table = Document.__table__
+    chunk_table = Chunk.__table__
+    base_time = datetime(2026, 1, 1, tzinfo=UTC)
+    records = [
+        ("alpha-old", "alpha", 0, 2),
+        ("alpha-new", "alpha", 2, 1),
+        ("beta", "beta", 4, 3),
+        ("dormant", "dormant", 3, 1),
+        ("legacy", None, 5, 1),
+    ]
+
+    try:
+        with SessionLocal() as db, db.begin():
+            for name, group_id in groups.items():
+                db.execute(
+                    group_table.insert().values(
+                        id=group_id,
+                        slug=f"test-read-{group_id.hex}",
+                        display_name=f"Synthetic {name}",
+                        is_active=name != "dormant",
+                    )
+                )
+            for group in ("alpha", "dormant"):
+                db.execute(
+                    membership_table.insert().values(
+                        group_id=groups[group], user_id=user_id, access_level="read"
+                    )
+                )
+            for name, group, day, chunk_count in records:
+                db.execute(
+                    doc_table.insert().values(
+                        id=docs[name],
+                        group_id=groups.get(group),
+                        filename=f"synthetic-{name}.txt",
+                        content_type="text/plain",
+                        file_size_bytes=100,
+                        sha256=uuid4().hex + uuid4().hex,
+                        storage_path="synthetic-secret-storage-path",
+                        status="completed",
+                        indexing_status="completed",
+                        created_at=base_time + timedelta(days=day),
+                        page_count=3,
+                        extracted_char_count=1200,
+                        error_message="synthetic-internal-error",
+                    )
+                )
+                for index in range(chunk_count):
+                    db.execute(
+                        chunk_table.insert().values(
+                            document_id=docs[name], chunk_index=index,
+                            content="synthetic-private-chunk-content",
+                        )
+                    )
+
+        login = client.post(
+            "/auth/login",
+            json={"username": username, "password": PASSWORD},
+            headers={"Origin": ORIGIN},
+        )
+        assert login.status_code == 200
+        # Caller-selected identity and group headers cannot broaden a scope.
+        forged_headers = {
+            "X-Role": "administrator",
+            "X-User-ID": str(uuid4()),
+            "X-Group-ID": str(groups["beta"]),
+        }
+        for offset, expected in (
+            (0, [str(docs["alpha-new"])]),
+            (1, [str(docs["alpha-old"])]),
+            (2, []),
+            (100, []),
+        ):
+            page = client.get(
+                "/documents",
+                params={
+                    "limit": 1, "offset": offset, "group_id": str(groups["beta"])
+                },
+                headers=forged_headers,
+            )
+            assert page.status_code == 200
+            assert page.headers["cache-control"] == "no-store"
+            data = page.json()
+            assert data["total"] == 2
+            assert data["offset"] == offset and data["limit"] == 1
+            assert [item["id"] for item in data["items"]] == expected
+            for item in data["items"]:
+                assert set(item) == {
+                    "id", "filename", "content_type", "file_size_bytes",
+                    "status", "indexing_status", "created_at", "chunk_count",
+                }
+
+        detail = client.get(f"/documents/{docs['alpha-old']}")
+        assert detail.status_code == 200
+        assert detail.headers["cache-control"] == "no-store"
+        body = detail.json()
+        assert body["id"] == str(docs["alpha-old"])
+        assert body["filename"] == "synthetic-alpha-old.txt"
+        assert body["chunk_count"] == 2
+        assert body["page_count"] == 3 and body["extracted_char_count"] == 1200
+        assert set(body) == {
+            "id", "filename", "content_type", "file_size_bytes", "status",
+            "indexing_status", "created_at", "updated_at", "chunk_count",
+            "page_count", "extracted_char_count",
+        }
+        for marker in (
+            "synthetic-secret-storage-path",
+            "synthetic-internal-error",
+            "synthetic-private-chunk-content",
+        ):
+            assert marker not in detail.text
+
+        absent = client.get(f"/documents/{uuid4()}")
+        assert absent.status_code == 404
+        for name in ("beta", "dormant", "legacy"):
+            denied = client.get(f"/documents/{docs[name]}", headers=forged_headers)
+            assert denied.status_code == absent.status_code
+            assert denied.json() == absent.json() == {"detail": "Document not found."}
+            assert denied.headers["cache-control"] == "no-store"
+
+        # A committed removal affects the next HTTP request without a new login.
+        with SessionLocal() as db, db.begin():
+            db.execute(
+                delete(membership_table).where(
+                    membership_table.c.group_id == groups["alpha"],
+                    membership_table.c.user_id == user_id,
+                )
+            )
+        empty = client.get("/documents")
+        assert empty.status_code == 200
+        assert empty.json() == {"items": [], "total": 0, "limit": 25, "offset": 0}
+        assert client.get(f"/documents/{docs['alpha-old']}").status_code == 404
+
+        with SessionLocal() as db, db.begin():
+            db.execute(
+                membership_table.insert().values(
+                    group_id=groups["beta"], user_id=user_id, access_level="read"
+                )
+            )
+        replacement = client.get("/documents").json()
+        assert replacement["total"] == 1
+        assert [item["id"] for item in replacement["items"]] == [str(docs["beta"])]
+
+        with SessionLocal() as db, db.begin():
+            db.execute(
+                update(group_table)
+                .where(group_table.c.id == groups["beta"])
+                .values(is_active=False)
+            )
+        assert client.get("/documents").json()["total"] == 0
+        assert client.get(f"/documents/{docs['beta']}").status_code == 404
+    finally:
+        # This fixture already verified the disposable database identity.
+        # Only this test's synthetic documents, chunks and groups are removed.
+        with SessionLocal() as db, db.begin():
+            db.execute(
+                delete(doc_table).where(doc_table.c.id.in_(tuple(docs.values())))
+            )
+            db.execute(
+                delete(group_table).where(group_table.c.id.in_(tuple(groups.values())))
+            )

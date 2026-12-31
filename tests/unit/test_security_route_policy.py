@@ -61,7 +61,6 @@ class RoutePolicyTests(unittest.TestCase):
 
     def test_pending_resource_permissions_are_closed_for_all_roles(self):
         for access in (
-            EndpointAccess.DOCUMENT_READ,
             EndpointAccess.DOCUMENT_WRITE,
             EndpointAccess.QUESTION_ANSWER,
             EndpointAccess.ANALYTICS,
@@ -69,6 +68,14 @@ class RoutePolicyTests(unittest.TestCase):
             for role in ROLES:
                 with self.subTest(access=access, role=role):
                     self.assertFalse(permits_platform_operation(access, role))
+
+    def test_only_known_roles_are_admitted_to_document_read_handlers(self):
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(
+                    permits_platform_operation(EndpointAccess.DOCUMENT_READ, role),
+                    role in ("reader", "contributor", "administrator"),
+                )
 
     def test_documentation_is_explicitly_disabled(self):
         for method in ("GET", "HEAD"):
@@ -136,9 +143,10 @@ class RequestAuthorizationTests(unittest.TestCase):
             return {"handled": True}
 
         @router.get("/documents/{document_id}")
-        def detail(document_id: str):
+        def detail(document_id: str, request: Request):
+            # Admission only: the real document handler must enforce object scope.
             self.handler()
-            return {"id": document_id}
+            return {"role": request.state.principal.role}
 
         @router.get("/analytics/reports")
         def analytics():
@@ -237,12 +245,29 @@ class RequestAuthorizationTests(unittest.TestCase):
                     self.client.get("/health/ready", headers=self.headers()), 403
                 )
 
-    def test_admin_role_does_not_grant_document_or_analytics_access(self):
-        for path in ("/documents/synthetic-id", "/analytics/reports"):
-            with self.subTest(path=path):
-                self.assert_denied(
-                    self.client.get(path, headers=self.headers()), 403
+    def test_admin_role_does_not_grant_analytics_access(self):
+        self.assert_denied(
+            self.client.get("/analytics/reports", headers=self.headers()), 403
+        )
+
+    def test_document_read_handler_receives_verified_principal(self):
+        for role in ("reader", "contributor", "administrator"):
+            with self.subTest(role=role):
+                self.handler.reset_mock()
+                self.service.authenticate_session.return_value = self.principal(role)
+                response = self.client.get(
+                    "/documents/synthetic-id", headers=self.headers()
                 )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"role": role})
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.handler.assert_called_once_with()
+
+    def test_unknown_role_never_reaches_document_read_handler(self):
+        self.service.authenticate_session.return_value = self.principal("unknown")
+        self.assert_denied(
+            self.client.get("/documents/synthetic-id", headers=self.headers()), 403
+        )
 
     def test_missing_session_rejected_before_invalid_body_validation(self):
         self.assert_denied(

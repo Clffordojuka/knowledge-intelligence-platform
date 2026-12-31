@@ -3,6 +3,8 @@
 from enum import StrEnum
 from types import MappingProxyType
 
+from app.security.identity import ACCOUNT_ROLES
+
 
 class EndpointAccess(StrEnum):
     PUBLIC_LIVENESS = "public_liveness"
@@ -46,10 +48,13 @@ def classify_endpoint(method: str, route_template: str) -> EndpointAccess:
 
 
 def permits_platform_operation(access: EndpointAccess, role: str) -> bool:
-    """Grant only currently implementable platform-level capabilities.
+    """Admit only implemented operations; resource authorization is separate.
 
-    Document access and question generation remain closed until group/object
-    authorization is present. Analytics requires its own entitlement later.
-    Neither an administrator role nor a valid session grants these capabilities.
+    Document reads require scoped database queries in the document handlers.
+    Writes, question generation and analytics remain closed for every role.
     """
-    return access == EndpointAccess.ADMIN_OPERATION and role == "administrator"
+    if access == EndpointAccess.ADMIN_OPERATION:
+        return role == "administrator"
+    if access == EndpointAccess.DOCUMENT_READ:
+        return isinstance(role, str) and role in ACCOUNT_ROLES
+    return False

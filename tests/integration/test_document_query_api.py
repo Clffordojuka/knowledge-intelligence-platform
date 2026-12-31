@@ -1,18 +1,33 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.routes.documents import router
 from app.core.config import settings
 from app.database.base import Base
 from app.database.dependencies import get_db
-from app.database.models import Chunk, Document
+from app.database.models import (
+    AccessGroup,
+    Chunk,
+    Document,
+    GroupMembership,
+    UserAccount,
+)
+from app.main import app
+from app.security.authentication import AuthenticationService
+from app.security.config import AuthSettings
+from app.security.http_policy import HTTPAuthPolicy
+from app.security.passwords import hash_password
+
+ORIGIN = "https://kip.example.test"
+PASSWORD = "synthetic document metadata test passphrase"
 
 
 @pytest.fixture
@@ -34,10 +49,72 @@ def db_session():
         engine.dispose()
 
 
-@pytest.fixture
-def client(db_session, tmp_path, monkeypatch, contract_application_factory):
-    """Provide an application client with isolated database and storage."""
+@pytest.fixture(scope="module")
+def encoded_password():
+    return hash_password(PASSWORD)
 
+
+@pytest.fixture
+def reader_access(db_session, encoded_password):
+    """Create a real persisted identity, active group grant and session."""
+    group_id, user_id = uuid4(), uuid4()
+    username = "synthetic-document-reader"
+    db_session.execute(
+        AccessGroup.__table__.insert().values(
+            id=group_id, slug="test-group", display_name="Test group", is_active=True
+        )
+    )
+    db_session.execute(
+        UserAccount.__table__.insert().values(
+            id=user_id, username=username, password_hash=encoded_password,
+            role="reader", is_active=True,
+        )
+    )
+    db_session.execute(
+        GroupMembership.__table__.insert().values(
+            group_id=group_id, user_id=user_id, access_level="read"
+        )
+    )
+    db_session.commit()
+    service = AuthenticationService(
+        sessionmaker(bind=db_session.bind), AuthSettings(_env_file=None)
+    )
+    issued = service.login(username, PASSWORD)
+    return SimpleNamespace(
+        group_id=group_id, service=service, token=issued.session_token
+    )
+
+
+@pytest.fixture
+def client(db_session, reader_access, monkeypatch):
+    """Exercise the production guard with an isolated real authentication store."""
+    policy = HTTPAuthPolicy(frozenset({ORIGIN}), secure_cookies=True)
+    monkeypatch.setattr(
+        app.state, "auth_runtime",
+        SimpleNamespace(policy=policy, service=reader_access.service),
+        raising=False,
+    )
+
+    def override_get_db():
+        yield db_session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    # No production lifespan or real development database is used.
+    client = TestClient(
+        app, base_url=ORIGIN,
+        headers={"Cookie": f"{policy.session_cookie}={reader_access.token}"},
+    )
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture
+def contract_upload_client(
+    db_session, tmp_path, monkeypatch, contract_application_factory
+):
+    """Keep the previous upload handler test separate from production policy."""
     monkeypatch.setattr(settings, "upload_storage_dir", tmp_path)
     monkeypatch.setattr(settings, "max_upload_size_bytes", 1024)
 
@@ -46,7 +123,6 @@ def client(db_session, tmp_path, monkeypatch, contract_application_factory):
 
     contract_app = contract_application_factory(router)
     contract_app.dependency_overrides[get_db] = override_get_db
-
     try:
         with TestClient(contract_app) as test_client:
             yield test_client
@@ -55,7 +131,7 @@ def client(db_session, tmp_path, monkeypatch, contract_application_factory):
 
 
 @pytest.fixture
-def seeded_documents(db_session):
+def seeded_documents(db_session, reader_access):
     """Persist documents representing different lifecycle states."""
 
     base_time = datetime(2026, 12, 1, tzinfo=UTC)
@@ -72,6 +148,7 @@ def seeded_documents(db_session):
     for index, status, indexing_status, chunk_count, day in records:
         document = Document(
             id=UUID(int=index),
+            group_id=reader_access.group_id,
             filename=f"document_{index}.txt",
             content_type="text/plain",
             file_size_bytes=100 * index,
@@ -247,8 +324,11 @@ def test_list_documents_rejects_invalid_pagination(client, params):
     assert response.status_code == 422
 
 
-def test_uploaded_document_appears_in_document_list(
+def test_legacy_upload_is_hidden_until_explicitly_assigned(
     client,
+    contract_upload_client,
+    db_session,
+    reader_access,
     monkeypatch,
 ):
     def mock_index_document(db, document_id, client=None):
@@ -263,7 +343,7 @@ def test_uploaded_document_appears_in_document_list(
         mock_index_document,
     )
 
-    upload_response = client.post(
+    upload_response = contract_upload_client.post(
         "/documents",
         files={
             "file": (
@@ -277,6 +357,17 @@ def test_uploaded_document_appears_in_document_list(
     assert upload_response.status_code == 201
 
     uploaded = upload_response.json()
+    document_id = UUID(uploaded["id"])
+
+    # The still-locked upload handler produces a legacy, unassigned document.
+    assert client.get("/documents").json()["total"] == 0
+    assert client.get(f"/documents/{document_id}").status_code == 404
+    document = db_session.get(Document, document_id)
+    assert document is not None and document.group_id is None
+
+    # Synthetic assignment is explicit; the production API cannot do this yet.
+    document.group_id = reader_access.group_id
+    db_session.commit()
 
     list_response = client.get("/documents")
 
@@ -421,3 +512,78 @@ def test_document_detail_is_consistent_with_document_list(
 
         for field, value in item.items():
             assert detail[field] == value
+
+
+def test_document_reads_without_verified_principal_fail_closed(
+    contract_upload_client,
+):
+    for path in ("/documents", f"/documents/{UUID(int=1)}"):
+        response = contract_upload_client.get(path)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Authentication is required."}
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_scoped_database_failures_do_not_expose_sql_details(
+    client, db_session, monkeypatch
+):
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError("synthetic confidential database error")
+
+    monkeypatch.setattr(db_session, "execute", unavailable)
+    for path in ("/documents", f"/documents/{UUID(int=1)}"):
+        response = client.get(path)
+        assert response.status_code == 503
+        assert response.json() == {
+            "detail": "Document authorization is temporarily unavailable."
+        }
+        assert "synthetic confidential" not in response.text
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_pagination_excludes_other_groups_inactive_groups_and_legacy_rows(
+    client, db_session, seeded_documents, reader_access
+):
+    principal = reader_access.service.authenticate_session(reader_access.token)
+    hidden_group = uuid4()
+    inactive_group = uuid4()
+    for group_id, slug, active in (
+        (hidden_group, "hidden-group", True),
+        (inactive_group, "inactive-group", False),
+    ):
+        db_session.execute(
+            AccessGroup.__table__.insert().values(
+                id=group_id, slug=slug, display_name=slug, is_active=active
+            )
+        )
+    # Deliberately grant membership in the inactive group.
+    db_session.execute(
+        GroupMembership.__table__.insert().values(
+            group_id=inactive_group, user_id=principal.user_id, access_level="read"
+        )
+    )
+    hidden_documents = []
+    for group_id in (hidden_group, inactive_group, None):
+        document_id = uuid4()
+        hidden_documents.append(document_id)
+        db_session.execute(
+            Document.__table__.insert().values(
+                id=document_id, group_id=group_id, filename="hidden.txt",
+                content_type="text/plain", file_size_bytes=100,
+                sha256=uuid4().hex + uuid4().hex, storage_path="hidden-storage-path",
+                created_at=datetime(2027, 1, 1, tzinfo=UTC),
+            )
+        )
+    db_session.commit()
+
+    response = client.get("/documents", params={"limit": 1, "offset": 0})
+    assert response.status_code == 200
+    assert response.json()["total"] == 4
+    assert [row["id"] for row in response.json()["items"]] == [str(UUID(int=4))]
+    empty = client.get("/documents", params={"limit": 1, "offset": 4})
+    assert empty.status_code == 200
+    assert empty.json() == {"items": [], "total": 4, "limit": 1, "offset": 4}
+    for document_id in hidden_documents:
+        detail = client.get(f"/documents/{document_id}")
+        assert detail.status_code == 404
+        assert detail.json() == {"detail": "Document not found."}

@@ -1,8 +1,8 @@
 """Real document-to-answer handler contracts on disposable dependencies.
 
-The application-level document routes remain locked until group permissions
-are implemented. This separate, in-process harness retains storage, retrieval
-and generation acceptance coverage without bypassing the production guard.
+Upload, indexing and question routes remain locked in the served application.
+This in-process handler harness retains storage, retrieval and generation
+acceptance; real authenticated reads are covered by the authorization suite.
 """
 
 import re
@@ -171,14 +171,11 @@ def test_upload_persists_consistent_relational_and_vector_data(
         assert matching
         assert any(sentence in chunk.content for chunk in matching)
 
+        # Legacy uploads have no ownership or verified read principal.
+        assert document.group_id is None
         detail = client.get(f"/documents/{doc_id}")
-        assert detail.status_code == 200
-        body = detail.json()
-        assert body["id"] == str(doc_id)
-        assert body["filename"] == filename
-        assert body["chunk_count"] == len(matching)
-        assert "storage_path" not in body
-        assert "sha256" not in body
+        assert detail.status_code == 401
+        assert detail.json() == {"detail": "Authentication is required."}
 
         for chunk in matching:
             payload = points[str(chunk.id)]
@@ -193,12 +190,8 @@ def test_upload_persists_consistent_relational_and_vector_data(
             assert payload["page_end"] == chunk.page_end
 
     listing = client.get("/documents", params={"limit": 10, "offset": 0})
-    assert listing.status_code == 200
-    assert listing.json()["total"] == 2
-    assert {item["id"] for item in listing.json()["items"]} == {
-        str(corpus.primary),
-        str(corpus.distractor),
-    }
+    assert listing.status_code == 401
+    assert listing.json() == {"detail": "Authentication is required."}
 
 
 def test_duplicate_upload_does_not_create_documents_or_points(
