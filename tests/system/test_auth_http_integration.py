@@ -6,12 +6,14 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import DBAPIError
 
+from app.api.routes import documents as document_routes
 from app.core.config import settings
 from app.core.logging import JSONFormatter
 from app.database.models import (
@@ -25,6 +27,7 @@ from app.database.models import (
 )
 from app.database.session import SessionLocal, engine
 from app.main import app
+from app.security.document_access import DocumentAccessService
 from app.security.http_policy import CSRF_HEADER
 from app.security.passwords import hash_password
 from app.security.session_tokens import digest_session_token
@@ -279,7 +282,6 @@ def test_real_http_locked_resources_and_role_specific_readiness(
         ("GET", f"/documents/{uuid4()}"),
     ]
     locked_operations = [
-        ("POST", "/documents"),
         ("POST", f"/documents/{uuid4()}/index"),
         ("POST", "/questions/ask"),
         ("GET", "/analytics/reports"),
@@ -289,7 +291,7 @@ def test_real_http_locked_resources_and_role_specific_readiness(
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/health/ready").status_code == 401
     assert client.get("/openapi.json").status_code == 404
-    for method, path in (*reads, *locked_operations):
+    for method, path in (*reads, ("POST", "/documents"), *locked_operations):
         response = client.request(method, path)
         assert response.status_code == 401
         assert response.headers["cache-control"] == "no-store"
@@ -339,9 +341,10 @@ def test_real_http_locked_resources_and_role_specific_readiness(
         assert response.json() == {"detail": "Access denied."}
         assert response.headers["cache-control"] == "no-store"
 
-    # Even a syntactically valid upload must not write files or rows.
+    # An explicit but ungranted destination still cannot create any data.
     response = client.post(
         "/documents",
+        params={"group_id": str(uuid4())},
         files={"file": ("synthetic.txt", b"test document", "text/plain")},
         headers=headers,
     )
@@ -536,3 +539,192 @@ def test_real_http_document_metadata_and_pagination_respect_live_group_scope(
             db.execute(
                 delete(group_table).where(group_table.c.id.in_(tuple(groups.values())))
             )
+
+@pytest.mark.parametrize("auth_client", ["contributor"], indirect=True)
+def test_real_http_upload_requires_live_group_write_and_isolates_duplicates(
+    auth_client, isolated_qdrant, remove_upload_test_groups, monkeypatch
+):
+    client, user_id, username = auth_client
+    groups = {
+        name: uuid4()
+        for name in ("write-a", "write-b", "readonly", "inactive", "ungranted")
+    }
+    group_table = AccessGroup.__table__
+    grants = GroupMembership.__table__
+    storage = Path(settings.upload_storage_dir)
+    collection = settings.qdrant_collection_name
+    payload = b"1. Synthetic policy\n\nOnly the test group may use this policy."
+    file = {"file": ("synthetic.txt", payload, "text/plain")}
+
+    def snapshot():
+        with SessionLocal() as db:
+            docs = set(db.scalars(select(Document.id)).all())
+            chunks = set(db.scalars(select(Chunk.id)).all())
+        points, offset = isolated_qdrant.scroll(
+            collection_name=collection, limit=100,
+            with_payload=True, with_vectors=False,
+        )
+        assert offset is None
+        return docs, chunks, {str(p.id): p.payload for p in points}, set(
+            storage.iterdir()
+        )
+
+    def post(group_id, headers, **kwargs):
+        return client.post(
+            "/documents", params={"group_id": str(group_id)},
+            headers=headers, **kwargs,
+        )
+
+    try:
+        with SessionLocal() as db, db.begin():
+            for name, group_id in groups.items():
+                db.execute(
+                    group_table.insert().values(
+                        id=group_id, slug=f"test-upload-{group_id.hex}",
+                        display_name=f"Synthetic {name}", is_active=name != "inactive",
+                    )
+                )
+                if name != "ungranted":
+                    db.execute(
+                        grants.insert().values(
+                            group_id=group_id, user_id=user_id,
+                            access_level="read" if name == "readonly" else "write",
+                        )
+                    )
+
+        baseline = snapshot()
+        assert post(groups["write-a"], {}, files=file).status_code == 401
+        login = client.post(
+            "/auth/login", json={"username": username, "password": PASSWORD},
+            headers={"Origin": ORIGIN},
+        )
+        assert login.status_code == 200
+        csrf = client.cookies.get(CSRF_COOKIE)
+        assert csrf
+        headers = {"Origin": ORIGIN, CSRF_HEADER: csrf}
+        missing_csrf = post(groups["write-a"], {"Origin": ORIGIN}, files=file)
+        assert missing_csrf.status_code == 403
+        assert post(
+            groups["write-a"], {**headers, "Origin": "https://invalid.example"},
+            files=file,
+        ).status_code == 403
+
+        # Denied groups must not even reach the multipart parser.
+        for group_id in (
+            groups["readonly"], groups["inactive"], groups["ungranted"], uuid4()
+        ):
+            denied = post(
+                group_id, {**headers, "X-Role": "administrator"},
+                content=b"invalid multipart body",
+            )
+            assert denied.status_code == 403
+            assert denied.json() == {"detail": "Access denied."}
+            assert denied.headers["cache-control"] == "no-store"
+
+        for query in ("", "?group_id=bad", "?group_id=a&group_id=b"):
+            rejected = client.post("/documents" + query, headers=headers, files=file)
+            assert rejected.status_code == 400
+        assert snapshot() == baseline
+
+        # A second ownership selector in the multipart body is not accepted.
+        forged = post(
+            groups["write-a"], headers, files=file,
+            data={"group_id": str(groups["ungranted"])},
+        )
+        assert forged.status_code == 400
+        repeated = post(
+            groups["write-a"], headers,
+            files=[
+                ("file", ("first.txt", payload, "text/plain")),
+                ("file", ("second.txt", payload, "text/plain")),
+            ],
+        )
+        assert repeated.status_code == 400
+        assert snapshot() == baseline
+
+        bodies = []
+        for name in ("write-a", "write-b"):
+            uploaded = post(groups[name], headers, files=file)
+            assert uploaded.status_code == 201, uploaded.text
+            assert uploaded.headers["cache-control"] == "no-store"
+            body = uploaded.json()
+            assert body["status"] == body["indexing_status"] == "completed"
+            assert body["chunk_count"] > 0
+            assert "sha256" not in body and "storage_path" not in body
+            bodies.append(body)
+        ids = [UUID(body["id"]) for body in bodies]
+        assert ids[0] != ids[1]
+
+        with SessionLocal() as db:
+            docs = [db.get(Document, doc_id) for doc_id in ids]
+            assert [doc.group_id for doc in docs] == [
+                groups["write-a"], groups["write-b"]
+            ]
+            assert docs[0].sha256 == docs[1].sha256
+            assert docs[0].storage_path != docs[1].storage_path
+            assert all(Path(doc.storage_path).read_bytes() == payload for doc in docs)
+            chunks = db.scalars(
+                select(Chunk).where(Chunk.document_id.in_(ids))
+            ).all()
+        accepted = snapshot()
+        assert accepted[0] - baseline[0] == set(ids)
+        assert accepted[1] - baseline[1] == {chunk.id for chunk in chunks}
+        assert len(accepted[3] - baseline[3]) == 2
+        for chunk in chunks:
+            assert accepted[2][str(chunk.id)]["document_id"] == str(chunk.document_id)
+
+        duplicate = post(groups["write-a"], headers, files=file)
+        assert duplicate.status_code == 409
+        assert snapshot() == accepted
+
+        # Verify real PostgreSQL row locks protect the live write grant.
+        runtime = client.app.state.auth_runtime
+        actor = runtime.service.authenticate_session(
+            client.cookies.get(SESSION_COOKIE)
+        )
+        with SessionLocal() as writer:
+            DocumentAccessService(writer, actor).require_group_write(
+                groups["write-a"], lock=True
+            )
+            with SessionLocal() as revoker:
+                revoker.execute(text("SET LOCAL lock_timeout = '250ms'"))
+                with pytest.raises(DBAPIError) as failure:
+                    revoker.execute(
+                        delete(grants).where(
+                            grants.c.group_id == groups["write-a"],
+                            grants.c.user_id == user_id,
+                        )
+                    )
+                assert failure.value.orig.sqlstate == "55P03"
+                revoker.rollback()
+            writer.rollback()
+
+        # Commit a revocation after the file is stored, but before the
+        # document metadata transaction. Rejected work must be cleaned up.
+        store = document_routes.store_upload
+
+        async def store_then_revoke(upload):
+            stored = await store(upload)
+            with SessionLocal() as db, db.begin():
+                db.execute(
+                    delete(grants).where(
+                        grants.c.group_id == groups["write-a"],
+                        grants.c.user_id == user_id,
+                    )
+                )
+            return stored
+
+        monkeypatch.setattr(document_routes, "store_upload", store_then_revoke)
+        revoked = post(
+            groups["write-a"], headers,
+            files={"file": ("revoked.txt", b"new synthetic bytes", "text/plain")},
+        )
+        assert revoked.status_code == 403
+        assert revoked.json() == {"detail": "Access denied."}
+        assert snapshot() == accepted
+        assert client.get(f"/documents/{ids[0]}").status_code == 404
+        assert client.get(f"/documents/{ids[1]}").status_code == 200
+        assert post(groups["write-a"], headers, files=file).status_code == 403
+        assert snapshot() == accepted
+    finally:
+        remove_upload_test_groups(list(groups.values()))

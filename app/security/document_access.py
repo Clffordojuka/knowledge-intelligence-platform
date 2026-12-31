@@ -167,6 +167,45 @@ class DocumentAccessService:
             self._ids(self.group_ids_query(mode).where(_GRANTS.c.group_id == group_id))
         )
 
+    def require_group_write(self, group_id: UUID, *, lock: bool = False) -> None:
+        """Require a live contributor grant; optionally protect it until commit.
+
+        PostgreSQL shared row locks protect the user, session, group and
+        membership from concurrent changes. Acquire them in a stable order,
+        then re-evaluate the complete permission query with the current time.
+        The caller must commit or roll back, including on a denied check.
+        """
+        if not self.can_access_group(group_id, DocumentAccessMode.WRITE):
+            raise DocumentAccessDeniedError()
+        if not lock:
+            return
+
+        principal = self._principal
+        statements = (
+            select(_USERS.c.id).where(_USERS.c.id == principal.user_id),
+            select(_SESSIONS.c.id).where(_SESSIONS.c.id == principal.session_id),
+            select(_GROUPS.c.id).where(_GROUPS.c.id == group_id),
+            select(_GRANTS.c.group_id).where(
+                _GRANTS.c.group_id == group_id,
+                _GRANTS.c.user_id == principal.user_id,
+            ),
+        )
+        try:
+            with self._db.no_autoflush:
+                dialect = self._db.get_bind().dialect.name
+                if dialect not in ("postgresql", "sqlite"):
+                    raise DocumentAccessUnavailableError()
+                # SQLite is the in-memory contract test adapter. PostgreSQL
+                # enforces the shared locks used by the deployed application.
+                for statement in statements:
+                    if self._db.scalar(statement.with_for_update(read=True)) is None:
+                        raise DocumentAccessDeniedError()
+        except SQLAlchemyError:
+            raise DocumentAccessUnavailableError() from None
+
+        if not self.can_access_group(group_id, DocumentAccessMode.WRITE):
+            raise DocumentAccessDeniedError()
+
     def can_access_document(
         self, document_id: UUID, mode: DocumentAccessMode
     ) -> bool:

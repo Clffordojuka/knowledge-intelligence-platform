@@ -7,10 +7,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 
 from app.core.config import settings
-from app.database.models import Chunk, Document
+from app.database.models import AccessGroup, Chunk, Document
 from app.database.session import SessionLocal, engine
 from app.vector_store.client import get_qdrant_client
 
@@ -84,3 +84,34 @@ def isolated_qdrant():
         finally:
             get_qdrant_client.cache_clear()
             engine.dispose()
+
+
+@pytest.fixture(scope="module")
+def remove_upload_test_groups(isolated_qdrant):
+    """Remove this test's documents, points and files in verified isolation."""
+
+    def remove(group_ids):
+        with SessionLocal() as db:
+            documents = db.scalars(
+                select(Document).where(Document.group_id.in_(group_ids))
+            ).all()
+            doc_ids = [document.id for document in documents]
+            paths = [Path(document.storage_path).resolve() for document in documents]
+            point_ids = db.scalars(
+                select(Chunk.id).where(Chunk.document_id.in_(doc_ids))
+            ).all()
+        storage = Path(settings.upload_storage_dir).resolve()
+        assert all(path.is_relative_to(storage) for path in paths)
+        if point_ids:
+            isolated_qdrant.delete(
+                collection_name=settings.qdrant_collection_name,
+                points_selector=[str(point_id) for point_id in point_ids],
+                wait=True,
+            )
+        with SessionLocal() as db, db.begin():
+            db.execute(delete(Document).where(Document.group_id.in_(group_ids)))
+            db.execute(delete(AccessGroup).where(AccessGroup.id.in_(group_ids)))
+        for path in paths:
+            path.unlink(missing_ok=True)
+
+    return remove

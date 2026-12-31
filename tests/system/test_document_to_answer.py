@@ -1,6 +1,6 @@
 """Real document-to-answer handler contracts on disposable dependencies.
 
-Upload, indexing and question routes remain locked in the served application.
+Reindexing and question routes remain locked in the served application.
 This in-process handler harness retains storage, retrieval and generation
 acceptance; real authenticated reads are covered by the authorization suite.
 """
@@ -12,12 +12,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
+from app.api.routes.documents import get_document_upload_principal
 from app.api.routes.documents import router as documents_router
 from app.api.routes.questions import router as questions_router
 from app.core.config import settings
-from app.database.models import Chunk, Document
+from app.database.models import Chunk, Document, UserAccount
 from app.database.session import SessionLocal
 from app.generation import dependencies as generation_dependencies
 from app.generation.schemas import GenerationOutput, GenerationRequest
@@ -64,11 +65,13 @@ class EvidenceBoundProvider:
 class Corpus:
     primary: UUID
     distractor: UUID
+    group_id: UUID
 
 
-def _upload(client, filename: str, content: str) -> UUID:
+def _upload(client, filename: str, content: str, group_id: UUID) -> UUID:
     response = client.post(
         "/documents",
+        params={"group_id": str(group_id)},
         files={"file": (filename, content.encode("utf-8"), "text/plain")},
     )
     assert response.status_code == 201, response.text
@@ -86,14 +89,27 @@ def contract_app(contract_application_factory):
 
 
 @pytest.fixture(scope="module")
-def corpus(isolated_qdrant, contract_app):
-    # Seed once through the handler-contract API after isolation checks.
-    # No generation provider is configured or needed during upload.
-    with TestClient(contract_app) as client:
-        primary = _upload(client, PRIMARY_FILENAME, PRIMARY_CONTENT)
-        distractor = _upload(client, DISTRACTOR_FILENAME, DISTRACTOR_CONTENT)
-    assert primary != distractor
-    return Corpus(primary=primary, distractor=distractor)
+def corpus(
+    isolated_qdrant, contract_app, upload_identity_factory, remove_upload_test_groups
+):
+    # This contract harness uses a real persisted contributor, group and
+    # session, while the production HTTP guard is tested separately.
+    with SessionLocal() as db:
+        group_id, principal = upload_identity_factory(db)
+    contract_app.dependency_overrides[get_document_upload_principal] = lambda: principal
+    try:
+        with TestClient(contract_app) as client:
+            primary = _upload(client, PRIMARY_FILENAME, PRIMARY_CONTENT, group_id)
+            distractor = _upload(
+                client, DISTRACTOR_FILENAME, DISTRACTOR_CONTENT, group_id
+            )
+        assert primary != distractor
+        yield Corpus(primary=primary, distractor=distractor, group_id=group_id)
+    finally:
+        contract_app.dependency_overrides.pop(get_document_upload_principal, None)
+        remove_upload_test_groups([group_id])
+        with SessionLocal() as db, db.begin():
+            db.execute(delete(UserAccount).where(UserAccount.id == principal.user_id))
 
 
 @pytest.fixture
@@ -110,7 +126,7 @@ def client(corpus, provider, monkeypatch, contract_app):
         "create_generation_provider",
         lambda config: provider,
     )
-    assert not contract_app.dependency_overrides, "Unexpected API dependency override."
+    assert set(contract_app.dependency_overrides) == {get_document_upload_principal}
     with TestClient(contract_app) as test_client:
         yield test_client
 
@@ -171,8 +187,8 @@ def test_upload_persists_consistent_relational_and_vector_data(
         assert matching
         assert any(sentence in chunk.content for chunk in matching)
 
-        # Legacy uploads have no ownership or verified read principal.
-        assert document.group_id is None
+        # Upload ownership is explicit; read identity is not bypassed.
+        assert document.group_id == corpus.group_id
         detail = client.get(f"/documents/{doc_id}")
         assert detail.status_code == 401
         assert detail.json() == {"detail": "Authentication is required."}
@@ -202,6 +218,7 @@ def test_duplicate_upload_does_not_create_documents_or_points(
 
     response = client.post(
         "/documents",
+        params={"group_id": str(corpus.group_id)},
         files={
             "file": (
                 "duplicate_falcon.txt",

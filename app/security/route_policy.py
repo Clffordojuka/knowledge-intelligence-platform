@@ -11,6 +11,7 @@ class EndpointAccess(StrEnum):
     AUTH_ENDPOINT = "auth_endpoint"
     ADMIN_OPERATION = "admin_operation"
     DOCUMENT_READ = "document_read"
+    DOCUMENT_UPLOAD = "document_upload"
     DOCUMENT_WRITE = "document_write"
     QUESTION_ANSWER = "question_answer"
     ANALYTICS = "analytics"
@@ -27,7 +28,7 @@ ENDPOINT_POLICIES = MappingProxyType({
     ("GET", "/health/ready"): EndpointAccess.ADMIN_OPERATION,
     ("GET", "/documents"): EndpointAccess.DOCUMENT_READ,
     ("GET", "/documents/{document_id}"): EndpointAccess.DOCUMENT_READ,
-    ("POST", "/documents"): EndpointAccess.DOCUMENT_WRITE,
+    ("POST", "/documents"): EndpointAccess.DOCUMENT_UPLOAD,
     ("POST", "/documents/{document_id}/index"): EndpointAccess.DOCUMENT_WRITE,
     ("POST", "/questions/ask"): EndpointAccess.QUESTION_ANSWER,
     ("GET", "/analytics/reports"): EndpointAccess.ANALYTICS,
@@ -51,10 +52,13 @@ def permits_platform_operation(access: EndpointAccess, role: str) -> bool:
     """Admit only implemented operations; resource authorization is separate.
 
     Document reads require scoped database queries in the document handlers.
-    Writes, question generation and analytics remain closed for every role.
+    Uploads require contributor admission and a live group write grant.
+    Reindexing, question generation and analytics remain closed for every role.
     """
     if access == EndpointAccess.ADMIN_OPERATION:
         return role == "administrator"
     if access == EndpointAccess.DOCUMENT_READ:
         return isinstance(role, str) and role in ACCOUNT_ROLES
+    if access == EndpointAccess.DOCUMENT_UPLOAD:
+        return role == "contributor"
     return False

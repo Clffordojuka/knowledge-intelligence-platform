@@ -324,68 +324,43 @@ def test_list_documents_rejects_invalid_pagination(client, params):
     assert response.status_code == 422
 
 
-def test_legacy_upload_is_hidden_until_explicitly_assigned(
-    client,
-    contract_upload_client,
-    db_session,
-    reader_access,
-    monkeypatch,
+def test_legacy_document_is_hidden_until_explicitly_assigned(
+    client, db_session, reader_access
 ):
-    def mock_index_document(db, document_id, client=None):
-        return SimpleNamespace(
-            document_id=document_id,
-            indexed_chunks=0,
-            collection_name="test_collection",
+    # Legacy records come from the pre-authorization ingestion era, not
+    # from the now-authorized upload endpoint.
+    document_id = uuid4()
+    db_session.add(
+        Document(
+            id=document_id, filename="credit_policy.txt",
+            content_type="text/plain", file_size_bytes=100,
+            sha256=uuid4().hex + uuid4().hex, storage_path="synthetic-legacy.txt",
+            status="completed", indexing_status="completed",
         )
-
-    monkeypatch.setattr(
-        "app.api.routes.documents.index_document",
-        mock_index_document,
     )
-
-    upload_response = contract_upload_client.post(
-        "/documents",
-        files={
-            "file": (
-                "credit_policy.txt",
-                b"Internal credit policy document.",
-                "text/plain",
-            ),
-        },
+    db_session.flush()
+    db_session.add(
+        Chunk(document_id=document_id, chunk_index=0, content="Synthetic policy.")
     )
+    db_session.commit()
 
-    assert upload_response.status_code == 201
-
-    uploaded = upload_response.json()
-    document_id = UUID(uploaded["id"])
-
-    # The still-locked upload handler produces a legacy, unassigned document.
     assert client.get("/documents").json()["total"] == 0
     assert client.get(f"/documents/{document_id}").status_code == 404
     document = db_session.get(Document, document_id)
     assert document is not None and document.group_id is None
 
-    # Synthetic assignment is explicit; the production API cannot do this yet.
+    # Explicit synthetic assignment, not a public owner-changing operation.
     document.group_id = reader_access.group_id
     db_session.commit()
 
-    list_response = client.get("/documents")
-
-    assert list_response.status_code == 200
-
-    data = list_response.json()
-
-    assert data["total"] == 1
-    assert len(data["items"]) == 1
-
-    listed = data["items"][0]
-
-    assert listed["id"] == uploaded["id"]
-    assert listed["filename"] == uploaded["filename"]
-    assert listed["status"] == "completed"
-    assert listed["indexing_status"] == uploaded["indexing_status"]
-    assert listed["chunk_count"] == uploaded["chunk_count"]
-    assert listed["chunk_count"] >= 1
+    listing = client.get("/documents")
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 1
+    listed = listing.json()["items"][0]
+    assert listed["id"] == str(document_id)
+    assert listed["filename"] == "credit_policy.txt"
+    assert listed["status"] == listed["indexing_status"] == "completed"
+    assert listed["chunk_count"] == 1
 
 
 def test_document_detail_returns_metadata(
@@ -522,6 +497,13 @@ def test_document_reads_without_verified_principal_fail_closed(
         assert response.status_code == 401
         assert response.json() == {"detail": "Authentication is required."}
         assert response.headers["cache-control"] == "no-store"
+
+    upload = contract_upload_client.post(
+        "/documents", params={"group_id": str(uuid4())},
+        files={"file": ("no-principal.txt", b"synthetic", "text/plain")},
+    )
+    assert upload.status_code == 401
+    assert upload.json() == {"detail": "Authentication is required."}
 
 
 def test_scoped_database_failures_do_not_expose_sql_details(

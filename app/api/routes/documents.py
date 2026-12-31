@@ -12,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.schemas.documents import (
@@ -29,7 +30,7 @@ from app.ingestion.services.document_query_service import (
 )
 from app.ingestion.services.document_service import (
     DuplicateDocumentError,
-    persist_document,
+    persist_authorized_document,
 )
 from app.ingestion.services.processing_service import (
     DocumentProcessingError,
@@ -42,9 +43,12 @@ from app.ingestion.services.storage import (
 )
 from app.security.document_access import (
     DocumentAccessDeniedError,
+    DocumentAccessMode,
+    DocumentAccessService,
     DocumentAccessUnavailableError,
 )
 from app.security.identity import SessionPrincipal
+from app.security.upload_authorization import destination_group
 from app.vector_store.indexing import IndexingError, index_document
 
 logger = logging.getLogger(__name__)
@@ -134,16 +138,62 @@ def get_document_detail(
     return DocumentDetailResponse.model_validate(document)
 
 
+def get_document_upload_principal(request: Request) -> SessionPrincipal:
+    """Only accept a server-established contributor identity."""
+    principal = get_document_read_principal(request)
+    if principal.role != "contributor":
+        raise _document_read_failure(DocumentAccessDeniedError())
+    return principal
+
+
+def _require_upload_write(
+    db: Session, principal: SessionPrincipal, group_id: UUID
+) -> None:
+    try:
+        DocumentAccessService(db, principal).require_group_write(group_id)
+    except (DocumentAccessDeniedError, DocumentAccessUnavailableError) as exc:
+        raise _document_read_failure(exc) from None
+    finally:
+        # Do not hold a permission transaction open while writing the file.
+        db.rollback()
+
+
+def _require_upload_read(
+    db: Session, principal: SessionPrincipal, document_id: UUID
+) -> None:
+    """Do not disclose metadata if access changed after upload admission."""
+    try:
+        access = DocumentAccessService(db, principal)
+        if not access.can_access_document(document_id, DocumentAccessMode.READ):
+            raise DocumentAccessDeniedError()
+    except (DocumentAccessDeniedError, DocumentAccessUnavailableError) as exc:
+        raise _document_read_failure(exc) from None
+
+
 @router.post(
     "",
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
+    principal: SessionPrincipal = Depends(get_document_upload_principal),
     db: Session = Depends(get_db),
 ) -> DocumentResponse:
-    """Upload, process, and index a PDF or TXT document."""
+    """Accept a file only for one explicitly authorized destination group."""
+    group_id = destination_group(request)
+    # The production guard already authorized before body parsing. Recheck
+    # here in case access changed while the multipart body was received.
+    _require_upload_write(db, principal, group_id)
+    # The file body is already parsed. Refuse duplicate or extra form fields,
+    # including a second ownership selector supplied in the body.
+    form = await request.form()
+    if [key for key, _ in form.multi_items()] != ["file"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Exactly one file field is required.",
+        )
 
     try:
         stored_file = await store_upload(file)
@@ -163,17 +213,29 @@ async def upload_document(
     original_filename = Path(file.filename or "").name
 
     try:
-        document = persist_document(
+        document = persist_authorized_document(
             db=db,
             original_filename=original_filename,
             stored_file=stored_file,
+            group_id=group_id,
+            principal=principal,
         )
 
-    except DuplicateDocumentError as exc:
+    except (DocumentAccessDeniedError, DocumentAccessUnavailableError) as exc:
+        raise _document_read_failure(exc) from None
+
+    except DuplicateDocumentError:
+        _require_upload_write(db, principal, group_id)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
+            detail="A document with identical content already exists.",
+        ) from None
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document upload is temporarily unavailable.",
+        ) from None
 
     try:
         chunks = process_document(
@@ -193,6 +255,7 @@ async def upload_document(
             },
         )
 
+        _require_upload_read(db, principal, document.id)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
@@ -222,6 +285,7 @@ async def upload_document(
         # Processing succeeded, but vector indexing failed.
         # index_document() records indexing_status="failed".
 
+    _require_upload_read(db, principal, document.id)
     response = DocumentResponse.model_validate(document)
 
     return response.model_copy(update={"chunk_count": len(chunks)})

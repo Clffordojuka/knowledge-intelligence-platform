@@ -21,6 +21,10 @@ from app.security.authentication import (
     AuthenticationUnavailableError,
     InvalidSessionError,
 )
+from app.security.document_access import (
+    DocumentAccessDeniedError,
+    DocumentAccessUnavailableError,
+)
 from app.security.http_policy import CSRF_HEADER, HTTPAuthPolicy
 from app.security.identity import SessionPrincipal
 from app.security.request_authorization import AuthorizedAPIRoute
@@ -205,6 +209,45 @@ def test_unsafe_operation_requires_trusted_origin_and_csrf(secured_client):
         assert response.json() == {"detail": "Request verification failed."}
         assert response.headers["cache-control"] == "no-store"
     service.authenticate_session_with_csrf.assert_not_called()
+
+
+@pytest.mark.parametrize("query", ["", "?group_id=invalid", "?group_id=a&group_id=b"])
+def test_contributor_requires_unambiguous_upload_destination(
+    secured_client, monkeypatch, query
+):
+    client, service, headers = secured_client
+    service.authenticate_session_with_csrf.return_value = principal("contributor")
+    preflight = Mock(side_effect=AssertionError("Unexpected database access"))
+    monkeypatch.setattr(
+        "app.security.request_authorization.preflight_upload", preflight
+    )
+    response = client.post("/documents" + query, headers=headers, content=b"invalid")
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Exactly one valid group_id is required."}
+    preflight.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(DocumentAccessDeniedError, 403), (DocumentAccessUnavailableError, 503)],
+)
+def test_upload_preflight_denies_before_body_parsing(
+    secured_client, monkeypatch, error, status
+):
+    client, service, headers = secured_client
+    actor = principal("contributor")
+    service.authenticate_session_with_csrf.return_value = actor
+    group = uuid4()
+    preflight = Mock(side_effect=error())
+    monkeypatch.setattr(
+        "app.security.request_authorization.preflight_upload", preflight
+    )
+    response = client.post(
+        f"/documents?group_id={group}", headers=headers, content=b"invalid"
+    )
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    preflight.assert_called_once_with(actor, group)
 
 
 def boundary_app():

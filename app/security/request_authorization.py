@@ -16,6 +16,10 @@ from app.security.authentication import (
     CSRFValidationError,
     InvalidSessionError,
 )
+from app.security.document_access import (
+    DocumentAccessDeniedError,
+    DocumentAccessUnavailableError,
+)
 from app.security.http_policy import (
     CSRFRequestError,
     OriginRejectedError,
@@ -30,6 +34,7 @@ from app.security.route_policy import (
     classify_endpoint,
     permits_platform_operation,
 )
+from app.security.upload_authorization import destination_group, preflight_upload
 
 
 def _reject(status_code: int, detail: str) -> HTTPException:
@@ -84,6 +89,18 @@ async def authorize_matched_request(request: Request) -> SessionPrincipal | None
         raise _reject(503, "Authentication temporarily unavailable.")
     if not permits_platform_operation(access, principal.role):
         raise _reject(403, "Access denied.")
+    if access == EndpointAccess.DOCUMENT_UPLOAD:
+        # Destination comes from the URL, not an untrusted multipart body.
+        # Check authorization before FastAPI reads or spools the file.
+        group_id = destination_group(request)
+        try:
+            await run_in_threadpool(preflight_upload, principal, group_id)
+        except DocumentAccessDeniedError:
+            raise _reject(403, "Access denied.") from None
+        except DocumentAccessUnavailableError:
+            raise _reject(
+                503, "Document authorization is temporarily unavailable."
+            ) from None
     return principal
 
 

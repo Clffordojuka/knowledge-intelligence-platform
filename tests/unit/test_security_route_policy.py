@@ -77,6 +77,24 @@ class RoutePolicyTests(unittest.TestCase):
                     role in ("reader", "contributor", "administrator"),
                 )
 
+    def test_upload_admission_does_not_enable_reindexing(self):
+        self.assertEqual(
+            classify_endpoint("POST", "/documents"), EndpointAccess.DOCUMENT_UPLOAD
+        )
+        self.assertEqual(
+            classify_endpoint("POST", "/documents/{document_id}/index"),
+            EndpointAccess.DOCUMENT_WRITE,
+        )
+        for role in ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(
+                    permits_platform_operation(EndpointAccess.DOCUMENT_UPLOAD, role),
+                    role == "contributor",
+                )
+                self.assertFalse(
+                    permits_platform_operation(EndpointAccess.DOCUMENT_WRITE, role)
+                )
+
     def test_documentation_is_explicitly_disabled(self):
         for method in ("GET", "HEAD"):
             for path in ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect"):
