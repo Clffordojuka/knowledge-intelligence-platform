@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -164,6 +164,22 @@ def assemble_expanded_contexts(
     in the assembled context after overlap removal and budget truncation.
     """
 
+    return _assemble_contexts(
+        expanded_contexts,
+        load_chunks=lambda ids: _load_chunks(db, ids),
+        max_context_chars=max_context_chars,
+        max_overlap_chars=max_overlap_chars,
+    )
+
+
+def _assemble_contexts(
+    expanded_contexts: Sequence[ExpandedContext],
+    *,
+    load_chunks: Callable[[Sequence[UUID]], dict[UUID, _ChunkRecord]],
+    max_context_chars: int,
+    max_overlap_chars: int,
+) -> AssembledContext:
+    """Shared deterministic assembler; callers control the record boundary."""
     _validate_positive_integer(max_context_chars, "max_context_chars")
     _validate_positive_integer(max_overlap_chars, "max_overlap_chars")
 
@@ -203,7 +219,7 @@ def assemble_expanded_contexts(
                 seen_chunk_ids.add(chunk_id)
                 ordered_chunk_ids.append(chunk_id)
 
-    chunk_records = _load_chunks(db, ordered_chunk_ids)
+    chunk_records = load_chunks(ordered_chunk_ids)
 
     total_source_characters = sum(
         len(chunk_records[chunk_id].content) for chunk_id in ordered_chunk_ids

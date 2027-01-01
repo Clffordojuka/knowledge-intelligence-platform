@@ -199,6 +199,24 @@ def expand_retrieved_context(
 
     candidate_chunks = list(db.scalars(statement).all())
 
+    return _expand_candidate_chunks(
+        result,
+        candidate_chunks,
+        before=before,
+        after=after,
+        max_context_chars=max_context_chars,
+    )
+
+
+def _expand_candidate_chunks(
+    result: HybridSearchResult,
+    candidate_chunks,
+    *,
+    before: int,
+    after: int,
+    max_context_chars: int,
+) -> ExpandedContext:
+    """Pure expansion over candidates admitted by the caller's data boundary."""
     chunks_by_index = {chunk.chunk_index: chunk for chunk in candidate_chunks}
 
     original_chunk = chunks_by_index.get(result.chunk_index)

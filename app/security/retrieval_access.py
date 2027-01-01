@@ -113,6 +113,42 @@ class AuthorizedRetrievalScope:
         self.require_current(db)
         return rows
 
+    def neighbor_rows(
+        self,
+        db: Session,
+        *,
+        document_id: UUID,
+        lower_index: int,
+        upper_index: int,
+        section_title: str | None,
+    ):
+        """Load only same-section neighbors within a live, fixed request scope."""
+        self.require_current(db)
+        if document_id not in self.document_ids:
+            raise DocumentAccessDeniedError()
+        statement = (
+            select(Chunk, Document.filename)
+            .join(Document, Chunk.document_id == Document.id)
+            .where(
+                Chunk.document_id.in_(self.live_ids_query(db)),
+                Chunk.document_id == document_id,
+                Chunk.chunk_index >= lower_index,
+                Chunk.chunk_index <= upper_index,
+                Chunk.section_title.is_(None)
+                if section_title is None
+                else Chunk.section_title == section_title,
+            )
+            .order_by(Chunk.chunk_index)
+            .execution_options(populate_existing=True)
+        )
+        try:
+            with db.no_autoflush:
+                rows = db.execute(statement).all()
+        except SQLAlchemyError:
+            raise DocumentAccessUnavailableError() from None
+        self.require_current(db)
+        return rows
+
 
 def resolve_retrieval_scope(
     db: Session,
