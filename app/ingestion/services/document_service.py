@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.database.models import Document
 from app.ingestion.services.storage import StoredFile
 from app.security.document_access import DocumentAccessService
+from app.security.document_classification import DocumentClassification
 from app.security.identity import SessionPrincipal
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ def _persist_document(
 
         document = Document(
             group_id=group_id,
+            classification=DocumentClassification.UNCLASSIFIED.value,
             filename=original_filename,
             content_type=stored_file.content_type,
             file_size_bytes=stored_file.size_bytes,

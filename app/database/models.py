@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.security.document_classification import DocumentClassification
 
 
 class Document(Base):
@@ -39,6 +40,11 @@ class Document(Base):
         CheckConstraint(
             "indexing_status IN ('pending', 'processing', 'completed', 'failed')",
             name="ck_documents_indexing_status",
+        ),
+        CheckConstraint(
+            "classification IN "
+            "('unclassified', 'internal', 'confidential', 'restricted')",
+            name="ck_documents_classification",
         ),
         Index("ix_documents_status", "status"),
         Index("ix_documents_group_id", "group_id"),
@@ -68,6 +74,15 @@ class Document(Base):
             ondelete="RESTRICT",
         ),
         nullable=True,
+    )
+
+    # Classification is independent of group access. Newly ingested and
+    # legacy documents have no approved classification by default.
+    classification: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default=DocumentClassification.UNCLASSIFIED.value,
+        server_default=DocumentClassification.UNCLASSIFIED.value,
     )
 
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
