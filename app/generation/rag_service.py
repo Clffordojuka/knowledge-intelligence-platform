@@ -32,6 +32,9 @@ from app.retrieval.pipeline import (
 logger = logging.getLogger(__name__)
 
 RAGStage = Literal[
+    "authorization",
+    "transfer_policy",
+    "validation",
     "retrieval",
     "citation_construction",
     "generation",
